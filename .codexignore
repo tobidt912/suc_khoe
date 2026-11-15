@@ -1,0 +1,4 @@
+lib/firebase_options.dart
+android/app/google-services.json
+**/firebase_options.dart
+**/google-services.json

@@ -1,0 +1,194 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model  (PROTOTYPE - review before production)
+// ===============================================================
+// users/{uid}: email:string, displayName:string, role:string (immutable after create). Doc id == uid.
+// health_records: userId, type[bloodPressure|heartRate|bloodGlucose|temperature|weight],
+//   value:number|null, systolic:int|null, diastolic:int|null, unit:string, measuredAt:timestamp,
+//   note:string|null, isDeleted:bool, updatedAt:timestamp, source[ocr|manual|sensor]
+// thresholds: userId, type:string, min:number, max:number, enabled:bool
+// alerts: userId, recordId:string, type:string, level[high|low], message:string, value:number,
+//   isRead:bool, createdAt:timestamp
+// activities: userId, date:string, steps:int, caloriesBurned:number, caloriesEaten:number, updatedAt:timestamp
+// meals: userId, date:string, mealType:string, name:string, calories:number, createdAt:timestamp,
+//   isDeleted:bool, updatedAt:timestamp
+// recommendations: userId, type:string, title:string, message:string, createdAt:timestamp, isRead:bool
+// Every non-user doc has userId (immutable) == owner's auth uid.
+// Optional nullable fields (value, systolic, diastolic, note) may be absent or null.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------- Helper functions ----------------
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+    // Owner by stored userId; resource == null lets 'get' on a missing doc return "not found".
+    function isDocOwner() {
+      return isAuthenticated() && (resource == null || resource.data.userId == request.auth.uid);
+    }
+    function isDocOwnerStrict() {
+      return isAuthenticated() && resource.data.userId == request.auth.uid;
+    }
+    function userIdOnCreate() {
+      return request.resource.data.userId == request.auth.uid;
+    }
+    function userIdNotModified() {
+      return request.resource.data.userId == resource.data.userId;
+    }
+    function str(v, minLen, maxLen) {
+      return v is string && v.size() >= minLen && v.size() <= maxLen;
+    }
+    function optStr(d, f, maxLen) {
+      return !(f in d) || d[f] == null || str(d[f], 0, maxLen);
+    }
+    function optNum(d, f, lo, hi) {
+      return !(f in d) || d[f] == null || (d[f] is number && d[f] >= lo && d[f] <= hi);
+    }
+    function optInt(d, f, lo, hi) {
+      return !(f in d) || d[f] == null || (d[f] is int && d[f] >= lo && d[f] <= hi);
+    }
+    function num(v, lo, hi) {
+      return v is number && v >= lo && v <= hi;
+    }
+    function dateStr(v) {
+      return v is string && v.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    // ---------------- Domain validators ----------------
+    function isValidUser(d, uid) {
+      return d.keys().hasOnly(['email', 'displayName', 'role']) &&
+             d.keys().hasAll(['email', 'role']) &&
+             str(d.email, 3, 254) &&
+             optStr(d, 'displayName', 100) &&
+             str(d.role, 1, 30);
+    }
+    function isValidHealthRecord(d) {
+      return d.keys().hasOnly(['userId', 'type', 'value', 'systolic', 'diastolic', 'unit',
+                               'measuredAt', 'note', 'isDeleted', 'updatedAt', 'source']) &&
+             d.keys().hasAll(['userId', 'type', 'unit', 'measuredAt', 'isDeleted', 'updatedAt', 'source']) &&
+             d.userId is string &&
+             d.type in ['bloodPressure', 'heartRate', 'bloodGlucose', 'temperature', 'weight'] &&
+             optNum(d, 'value', -1000000, 1000000) &&
+             optInt(d, 'systolic', 0, 1000) &&
+             optInt(d, 'diastolic', 0, 1000) &&
+             str(d.unit, 0, 30) &&
+             d.measuredAt is timestamp &&
+             optStr(d, 'note', 1000) &&
+             d.isDeleted is bool &&
+             d.updatedAt is timestamp &&
+             d.source in ['ocr', 'manual', 'sensor'];
+    }
+    function isValidThreshold(d) {
+      return d.keys().hasOnly(['userId', 'type', 'min', 'max', 'enabled']) &&
+             d.keys().hasAll(['userId', 'type', 'min', 'max', 'enabled']) &&
+             d.userId is string &&
+             str(d.type, 1, 50) &&
+             num(d.min, -1000000, 1000000) &&
+             num(d.max, -1000000, 1000000) &&
+             d.enabled is bool;
+    }
+    function isValidAlert(d) {
+      return d.keys().hasOnly(['userId', 'recordId', 'type', 'level', 'message', 'value', 'isRead', 'createdAt']) &&
+             d.keys().hasAll(['userId', 'recordId', 'type', 'level', 'message', 'value', 'isRead', 'createdAt']) &&
+             d.userId is string &&
+             str(d.recordId, 0, 200) &&
+             str(d.type, 1, 50) &&
+             d.level in ['high', 'low'] &&
+             str(d.message, 0, 1000) &&
+             num(d.value, -1000000, 1000000) &&
+             d.isRead is bool &&
+             d.createdAt is timestamp;
+    }
+    function isValidActivity(d) {
+      return d.keys().hasOnly(['userId', 'date', 'steps', 'caloriesBurned', 'caloriesEaten', 'updatedAt']) &&
+             d.keys().hasAll(['userId', 'date', 'steps', 'caloriesBurned', 'caloriesEaten', 'updatedAt']) &&
+             d.userId is string &&
+             dateStr(d.date) &&
+             d.steps is int && d.steps >= 0 && d.steps <= 1000000 &&
+             num(d.caloriesBurned, 0, 100000) &&
+             num(d.caloriesEaten, 0, 100000) &&
+             d.updatedAt is timestamp;
+    }
+    function isValidMeal(d) {
+      return d.keys().hasOnly(['userId', 'date', 'mealType', 'name', 'calories', 'createdAt', 'isDeleted', 'updatedAt']) &&
+             d.keys().hasAll(['userId', 'date', 'mealType', 'name', 'calories', 'createdAt', 'isDeleted', 'updatedAt']) &&
+             d.userId is string &&
+             dateStr(d.date) &&
+             str(d.mealType, 1, 50) &&
+             str(d.name, 1, 200) &&
+             num(d.calories, 0, 100000) &&
+             d.createdAt is timestamp &&
+             d.isDeleted is bool &&
+             d.updatedAt is timestamp;
+    }
+    function isValidRecommendation(d) {
+      return d.keys().hasOnly(['userId', 'type', 'title', 'message', 'createdAt', 'isRead']) &&
+             d.keys().hasAll(['userId', 'type', 'title', 'message', 'createdAt', 'isRead']) &&
+             d.userId is string &&
+             str(d.type, 1, 50) &&
+             str(d.title, 1, 200) &&
+             str(d.message, 0, 2000) &&
+             d.createdAt is timestamp &&
+             d.isRead is bool;
+    }
+
+    // ---------------- Default deny ----------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------- users ----------------
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidUser(request.resource.data, uid);
+      // role is immutable (no self role escalation)
+      allow update: if isOwner(uid) && isValidUser(request.resource.data, uid) &&
+                       request.resource.data.role == resource.data.role;
+      allow delete: if false;
+    }
+
+    // ---------------- user-owned collections ----------------
+    match /health_records/{id} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() && userIdOnCreate() && isValidHealthRecord(request.resource.data);
+      allow update: if isDocOwnerStrict() && userIdNotModified() && isValidHealthRecord(request.resource.data);
+      allow delete: if isDocOwnerStrict();
+    }
+    match /thresholds/{id} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() && userIdOnCreate() && isValidThreshold(request.resource.data);
+      allow update: if isDocOwnerStrict() && userIdNotModified() && isValidThreshold(request.resource.data);
+      allow delete: if isDocOwnerStrict();
+    }
+    match /alerts/{id} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() && userIdOnCreate() && isValidAlert(request.resource.data);
+      allow update: if isDocOwnerStrict() && userIdNotModified() && isValidAlert(request.resource.data);
+      allow delete: if isDocOwnerStrict();
+    }
+    match /activities/{id} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() && userIdOnCreate() && isValidActivity(request.resource.data);
+      allow update: if isDocOwnerStrict() && userIdNotModified() && isValidActivity(request.resource.data);
+      allow delete: if isDocOwnerStrict();
+    }
+    match /meals/{id} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() && userIdOnCreate() && isValidMeal(request.resource.data);
+      allow update: if isDocOwnerStrict() && userIdNotModified() && isValidMeal(request.resource.data);
+      allow delete: if isDocOwnerStrict();
+    }
+    match /recommendations/{id} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() && userIdOnCreate() && isValidRecommendation(request.resource.data);
+      allow update: if isDocOwnerStrict() && userIdNotModified() && isValidRecommendation(request.resource.data);
+      allow delete: if isDocOwnerStrict();
+    }
+  }
+}
