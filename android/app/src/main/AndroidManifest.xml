@@ -1,7 +1,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Định vị GPS chỉ dùng khi app đang mở (foreground) để đo quãng đường & lọc đi xe.
+         KHÔNG xin ACCESS_BACKGROUND_LOCATION / FOREGROUND_SERVICE_LOCATION. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Không bắt buộc phần cứng: app vẫn cài & chạy trên máy không có GPS / cảm biến bước. -->
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.stepdetector" android:required="false" />
     <application
         android:label="Sức Khỏe Tại Nhà"
         android:name="${applicationName}"

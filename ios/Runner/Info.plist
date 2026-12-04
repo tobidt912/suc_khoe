@@ -26,6 +26,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Ứng dụng dùng vị trí khi đang mở để đo quãng đường đi bộ chính xác hơn và bỏ qua bước chân khi bạn đi xe.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Ứng dụng dùng cảm biến chuyển động để đếm bước chân và phút vận động mỗi ngày.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

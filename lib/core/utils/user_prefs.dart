@@ -24,11 +24,17 @@ class UserPrefs {
   static const String keyDistanceUnit = 'pref_distanceUnit';
   static const String keyTempUnit = 'pref_tempUnit';
   static const String keyLocalDisplayName = 'pref_localDisplayName';
+  static const String keyGpsTrackingEnabled = 'pref_gpsTrackingEnabled';
+  static const String keyCalibratedStrideM = 'pref_calibratedStrideM';
 
+  /// Khóa mục màn hình chính. Mục mới thêm vào đây sẽ mặc định BẬT
+  /// (kể cả với người dùng đã lưu `pref_homeSections` từ phiên bản cũ).
   static const List<String> allHomeSectionKeys = [
     'today',
     'quickActions',
+    'gamification',
     'meals',
+    'mealSuggestions',
     'metrics',
     'alerts',
     'recommendations',
@@ -107,6 +113,26 @@ class UserPrefs {
       (value == null || value.trim().isEmpty)
           ? _meta.delete(keyLocalDisplayName)
           : _meta.put(keyLocalDisplayName, value.trim());
+
+  // --- Theo dõi vận động (GPS & sải chân) ---
+  /// Bật đo quãng đường bằng GPS khi app đang mở. Mặc định TẮT.
+  bool get gpsTrackingEnabled =>
+      (_meta.get(keyGpsTrackingEnabled) as bool?) ?? false;
+  Future<void> setGpsTrackingEnabled(bool value) =>
+      _meta.put(keyGpsTrackingEnabled, value);
+
+  /// Sải chân (mét) đã hiệu chỉnh bằng GPS; null = chưa hiệu chỉnh.
+  /// Chỉ chấp nhận giá trị hợp lý trong khoảng 0.40–1.20 m.
+  double? get calibratedStrideM {
+    final v = (_meta.get(keyCalibratedStrideM) as num?)?.toDouble();
+    if (v == null || v.isNaN || v < 0.40 || v > 1.20) return null;
+    return v;
+  }
+
+  Future<void> setCalibratedStrideM(double? value) =>
+      (value == null || value.isNaN || value < 0.40 || value > 1.20)
+      ? _meta.delete(keyCalibratedStrideM)
+      : _meta.put(keyCalibratedStrideM, value);
 
   // --- Đơn vị đo ---
   String get weightUnit => (_meta.get(keyWeightUnit) as String?) ?? 'kg';

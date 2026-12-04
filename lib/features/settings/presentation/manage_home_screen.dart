@@ -29,11 +29,25 @@ class _ManageHomeScreenState extends State<ManageHomeScreen> {
       color: Color(0xFF2979FF),
     ),
     (
+      key: 'gamification',
+      title: 'Thử thách & Huy chương',
+      subtitle: 'Thử thách đang tham gia và tủ huy chương đã mở khóa',
+      icon: Icons.emoji_events_rounded,
+      color: Color(0xFFFFB300),
+    ),
+    (
       key: 'meals',
       title: 'Thẻ Ăn uống',
       subtitle: 'Tổng calo ăn vào hôm nay và nút ghi bữa ăn',
       icon: Icons.restaurant_rounded,
       color: Color(0xFFFB8C00),
+    ),
+    (
+      key: 'mealSuggestions',
+      title: 'Gợi ý món ăn',
+      subtitle: 'Món phù hợp calo còn lại, BMI, huyết áp và đường huyết',
+      icon: Icons.ramen_dining_rounded,
+      color: Color(0xFF26A69A),
     ),
     (
       key: 'metrics',
