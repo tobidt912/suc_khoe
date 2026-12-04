@@ -12,6 +12,8 @@ import '../features/alerts/data/alert_service.dart';
 import '../features/alerts/data/threshold.dart';
 import '../features/alerts/data/threshold_service.dart';
 import '../features/auth/data/auth_service.dart';
+import '../features/gamification/gamification.dart';
+import '../features/nutrition/data/food_suggestion_service.dart';
 import '../features/recommendations/data/recommendation.dart';
 import '../features/recommendations/data/recommendation_service.dart';
 import '../features/records/data/health_record.dart';
@@ -32,6 +34,10 @@ class AppDependencies {
     required this.recommendations,
     required this.ocr,
     required this.sync,
+    required this.activitiesBox,
+    required this.mealsBox,
+    required this.foodSuggestions,
+    required this.gamification,
   });
 
   final Box<dynamic> metaBox;
@@ -45,6 +51,16 @@ class AppDependencies {
   final RecommendationService recommendations;
   final DeviceOcrService ocr;
   final SyncService sync;
+
+  /// Box Hive dùng trực tiếp (chỉ đọc) cho GamificationCubit.
+  final Box<DailyActivity> activitiesBox;
+  final Box<MealLog> mealsBox;
+
+  /// Đề xuất món ăn Việt theo calo còn lại, BMI, huyết áp, đường huyết.
+  final FoodSuggestionService foodSuggestions;
+
+  /// Lưu thử thách & huy chương (JSON trong box `meta`, khóa `gam_*_<uid>`).
+  final GamificationService gamification;
 
   /// Gọi sau khi Hive đã init và Firebase đã thử khởi tạo.
   factory AppDependencies.create({required bool firebaseConfigured}) {
@@ -109,6 +125,16 @@ class AppDependencies {
         meals: mealsBox,
         recommendations: recsBox,
       ),
+      activitiesBox: activitiesBox,
+      mealsBox: mealsBox,
+      foodSuggestions: FoodSuggestionService(
+        records: records,
+        meals: meals,
+        prefs: prefs,
+        heightCm: () => recommendations.heightCm,
+        thresholds: thresholds,
+      ),
+      gamification: GamificationService(metaBox: meta),
     );
   }
 }

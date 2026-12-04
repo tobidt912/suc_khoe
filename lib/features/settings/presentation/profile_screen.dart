@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../../../app/app_dependencies.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../activity/tracking/step_tracking_provider.dart';
 import '../../auth/data/auth_service.dart';
+import '../../gamification/gamification.dart';
 import '../../recommendations/domain/recommendation_cubit.dart';
 
 /// Màn hình Hồ sơ cá nhân (My page): biệt danh, email, giới tính, ngày sinh (+tuổi), chiều cao, mức vận động.
@@ -95,6 +99,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final text = result.trim();
     if (text.isEmpty) {
       await deps.recommendations.setHeightCm(null);
+      _reloadStride();
       await recCubit.refresh();
       if (!mounted) return;
       setState(() {});
@@ -109,6 +114,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       return;
     }
     await deps.recommendations.setHeightCm(cm);
+    _reloadStride();
     await recCubit.refresh();
     if (!mounted) return;
     setState(() {});
@@ -179,8 +185,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
     if (chosen != null) {
       await prefs.setGender(chosen);
+      _reloadStride();
       if (mounted) setState(() {});
     }
+  }
+
+  /// Chiều cao/giới tính đổi -> StepTrackingProvider tính lại sải chân & quãng đường ngay.
+  void _reloadStride() {
+    if (!mounted) return;
+    unawaited(context.read<StepTrackingProvider>().reloadFromStore());
   }
 
   Future<void> _pickActivityLevel() async {
@@ -346,6 +359,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
             ),
+            const SizedBox(height: 12),
+            // Tóm tắt huy chương (T4) ngay dưới thẻ Avatar.
+            const ProfileAchievementsCard(),
             const SizedBox(height: 12),
             Card(
               child: Column(

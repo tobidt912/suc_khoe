@@ -6,12 +6,16 @@ import 'package:share_plus/share_plus.dart';
 import '../../../app/app_dependencies.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../app/theme/theme_cubit.dart';
+import '../../../core/sync/data_import_models.dart';
 import '../../../core/sync/data_management_service.dart';
 import '../../../core/utils/user_prefs.dart';
 import '../../../shared/widgets/smooth_page_route.dart';
+import '../../activity/tracking/step_tracking_provider.dart';
 import '../../auth/data/auth_service.dart';
 import '../../auth/domain/auth_cubit.dart';
+import '../../gamification/gamification.dart';
 import 'goals_screen.dart';
+import 'import_data_flow.dart';
 import 'manage_home_screen.dart';
 import 'profile_screen.dart';
 import 'thresholds_screen.dart';
@@ -25,6 +29,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _exporting = false;
+  bool _importing = false;
 
   String _formatThousands(int value) {
     final s = value.toString();
@@ -166,6 +171,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final file = await deps.sync.writePersonalDataExportFile(
         prefs: deps.prefs,
         recommendationService: deps.recommendations,
+        metaBox: deps.metaBox,
+        gamification: deps.gamification.exportSnapshot(
+          deps.auth.currentUserId ?? '',
+        ),
       );
       if (!mounted) return;
       await SharePlus.instance.share(
@@ -184,6 +193,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } finally {
       if (mounted) {
         setState(() => _exporting = false);
+      }
+    }
+  }
+
+  /// Nhập tệp JSON (xem trước → Gộp / Ghi đè). Sau khi nhập, SyncService.notifyLocalChanges
+  /// làm mới toàn bộ cubit/provider qua `_onRemoteChanged` trong app.dart và kích hoạt sync.
+  Future<void> _importMyData() async {
+    if (_importing) return;
+    setState(() => _importing = true);
+    final gamification = context.read<GamificationCubit>();
+    final stepTracking = context.read<StepTrackingProvider>();
+    try {
+      final result = await showImportDataFlow(
+        context,
+        importGamification: (data, replace) async {
+          await gamification.importSnapshot(data, replace: replace);
+        },
+      );
+      if (result != null && result.mode == ImportMode.replace) {
+        // Ghi đè: số bước hôm nay lấy đúng theo dữ liệu đã nhập (không giữ số live lớn hơn).
+        await stepTracking.reloadFromStore(keepHigherLive: false);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _importing = false);
       }
     }
   }
@@ -246,8 +280,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final deps = context.read<AppDependencies>();
     final authCubit = context.read<AuthCubit>();
     final themeCubit = context.read<ThemeCubit>();
+    final stepTracking = context.read<StepTrackingProvider>();
+    final gamification = context.read<GamificationCubit>();
     final messenger = ScaffoldMessenger.of(context);
+    await stepTracking.flush();
     await deps.sync.eraseAllPersonalData(metaBox: deps.metaBox);
+    // Nạp lại trạng thái sạch (box đã trống) để provider/gamification không giữ số cũ trong bộ nhớ.
+    await stepTracking.reloadFromStore(keepHigherLive: false);
+    await gamification.load(notifyNew: false);
     await themeCubit.setMode('system');
     if (!mounted) return;
     messenger.showSnackBar(
@@ -320,10 +360,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Column(
                 children: [
                   _MenuRow(
+                    icon: Icons.emoji_events_rounded,
+                    iconColor: const Color(0xFFFFB300),
+                    title: 'Thử thách',
+                    subtitle: 'Tham gia thử thách ngày, tuần, tháng',
+                    onTap: () {
+                      Navigator.push<void>(
+                        context,
+                        buildSmoothRoute(const ChallengesScreen()),
+                      );
+                    },
+                  ),
+                  const Divider(height: 1),
+                  _MenuRow(
+                    icon: Icons.military_tech_rounded,
+                    iconColor: const Color(0xFFFF8F00),
+                    title: 'Thành tựu & Huy chương',
+                    subtitle: 'Tủ huy chương Đồng, Bạc, Vàng, Kim cương',
+                    onTap: () {
+                      Navigator.push<void>(
+                        context,
+                        buildSmoothRoute(const AchievementsScreen()),
+                      );
+                    },
+                  ),
+                  const Divider(height: 1),
+                  _MenuRow(
                     faIcon: FontAwesomeIcons.sliders,
                     iconColor: const Color(0xFFE53935),
                     title: 'Ngưỡng cảnh báo',
-                    subtitle: 'Giới hạn an toàn cho huyết áp, nhịp tim, đường huyết',
+                    subtitle:
+                        'Giới hạn an toàn cho huyết áp, nhịp tim, đường huyết',
                     onTap: () {
                       Navigator.push<void>(
                         context,
@@ -395,10 +462,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _MenuRow(
                     icon: Icons.download_rounded,
                     iconColor: const Color(0xFF00897B),
-                    title: 'Tải dữ liệu của tôi',
-                    subtitle: 'Xuất toàn bộ lịch sử sức khỏe ra tệp JSON',
+                    title: 'Xuất dữ liệu (JSON)',
+                    subtitle: 'Sao lưu toàn bộ lịch sử sức khỏe, thử thách & huy chương',
                     trailingText: _exporting ? 'Đang xuất...' : null,
                     onTap: _exportMyData,
+                  ),
+                  const Divider(height: 1),
+                  _MenuRow(
+                    icon: Icons.upload_file_rounded,
+                    iconColor: const Color(0xFF2979FF),
+                    title: 'Nhập dữ liệu (JSON)',
+                    subtitle:
+                        'Khôi phục từ tệp sao lưu: xem trước, Gộp hoặc Ghi đè',
+                    trailingText: _importing ? 'Đang nhập...' : null,
+                    onTap: _importMyData,
                   ),
                   const Divider(height: 1),
                   _MenuRow(
@@ -523,10 +600,7 @@ class _AccountCard extends StatelessWidget {
                         email!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          color: secondaryText,
-                        ),
+                        style: TextStyle(fontSize: 15, color: secondaryText),
                       ),
                     ],
                     const SizedBox(height: 4),
@@ -551,10 +625,7 @@ class _AccountCard extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: secondaryText,
-              ),
+              Icon(Icons.chevron_right_rounded, color: secondaryText),
             ],
           ),
         ),
@@ -634,10 +705,7 @@ class _MenuRow extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         subtitle!,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: secondaryText,
-                        ),
+                        style: TextStyle(fontSize: 13, color: secondaryText),
                       ),
                     ],
                   ],
@@ -655,10 +723,7 @@ class _MenuRow extends StatelessWidget {
                 ),
               ],
               const SizedBox(width: 4),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: color ?? secondaryText,
-              ),
+              Icon(Icons.chevron_right_rounded, color: color ?? secondaryText),
             ],
           ),
         ),
