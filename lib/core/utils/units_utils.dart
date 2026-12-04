@@ -1,3 +1,4 @@
+import '../../features/activity/tracking/activity_metrics.dart';
 import '../../features/records/data/health_record.dart';
 import 'user_prefs.dart';
 
@@ -36,10 +37,26 @@ class UnitsUtils {
   static String formatDistance(double km, String unit) =>
       '${convertDistance(km, unit).toStringAsFixed(2)} ${distanceUnitLabel(unit)}';
 
-  /// Ước tính quãng đường từ bước chân (~0.75m / bước = 0.00075 km / bước) theo đơn vị đã chọn.
-  static String formatDistanceFromSteps(int steps, UserPrefs prefs) {
-    final km = steps * 0.00075;
-    return formatDistance(km, prefs.distanceUnit);
+  /// Định dạng quãng đường thực (km) sang đơn vị hiển thị người dùng đã chọn (`km` hoặc `dặm`).
+  static String formatDistanceKm(double km, UserPrefs prefs) {
+    final safeKm = (km.isFinite && km > 0) ? km : 0.0;
+    return formatDistance(safeKm, prefs.distanceUnit);
+  }
+
+  /// Ước tính quãng đường từ bước chân, ưu tiên sải chân hiệu chỉnh GPS (`prefs.calibratedStrideM`),
+  /// sau đó tính từ chiều cao/giới tính (fallback 0.75 m/bước) theo đơn vị đã chọn.
+  static String formatDistanceFromSteps(
+    int steps,
+    UserPrefs prefs, {
+    double? heightCm,
+  }) {
+    final strideM = ActivityMetrics.effectiveStride(
+      heightCm: heightCm,
+      gender: prefs.gender,
+      calibratedStrideM: prefs.calibratedStrideM,
+    );
+    final km = ActivityMetrics.distanceKmFromSteps(steps, strideM);
+    return formatDistanceKm(km, prefs);
   }
 
   /// Trả về chuỗi số đo đã quy đổi (không kèm đơn vị) để dùng cho hiệu ứng đếm số trên thẻ chỉ số.

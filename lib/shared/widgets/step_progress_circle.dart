@@ -1,21 +1,34 @@
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../../app/theme/app_theme.dart';
+import '../../features/activity/tracking/step_tracking_provider.dart';
+import 'gps_status_chip.dart';
 
 /// Thẻ "Hôm nay": bên trái 3 dòng chỉ số kèm thanh màu dọc học từ `MediterranesnDietView`
 /// (`fitness_app/ui_view/mediterranean_diet_view.dart`), bên phải là vòng hoạt động hình trái tim
-/// 3 cung nhiều màu quét dần, bên dưới có dải tóm tắt tiến độ bước chân & calo nạp vào.
-/// Giữ tên class [StepProgressCircle] để tương thích import hiện có.
-class StepProgressCircle extends StatelessWidget {
+/// 3 cung nhiều màu quét dần, bên dưới có dải tóm tắt tiến độ bước chân, quãng đường & calo nạp vào.
+///
+/// Hỗ trợ cập nhật realtime mượt từ giá trị cũ sang giá trị mới (KHÔNG reset về 0 mỗi nhịp bước)
+/// và hiển thị tùy chọn trạng thái theo dõi / chip bật-tắt GPS.
+class StepProgressCircle extends StatefulWidget {
   final int steps;
   final int goal;
   final int minutesGoal;
   final double caloriesGoal;
   final double caloriesBurned;
   final double caloriesEaten;
+  final int? activeMinutes;
+  final String? distanceText;
+  final WalkingStatus? walkingStatus;
+  final StepSensorStatus? sensorStatus;
+  final GpsStatus? gpsStatus;
+  final bool gpsEnabled;
+  final bool inVehicle;
+  final VoidCallback? onToggleGps;
   final VoidCallback? onTap;
   final bool isLoading;
 
@@ -27,34 +40,186 @@ class StepProgressCircle extends StatelessWidget {
     this.caloriesGoal = 500,
     required this.caloriesBurned,
     required this.caloriesEaten,
+    this.activeMinutes,
+    this.distanceText,
+    this.walkingStatus,
+    this.sensorStatus,
+    this.gpsStatus,
+    this.gpsEnabled = false,
+    this.inVehicle = false,
+    this.onToggleGps,
     this.onTap,
     this.isLoading = false,
   });
-
-  static const Duration _duration = Duration(milliseconds: 1200);
 
   static const Color _stepsColor = Color(0xFF00C853);
   static const Color _minutesColor = Color(0xFF2979FF);
   static const Color _caloriesColor = Color(0xFFFF4081);
 
   @override
+  State<StepProgressCircle> createState() => _StepProgressCircleState();
+}
+
+class _StepProgressCircleState extends State<StepProgressCircle>
+    with SingleTickerProviderStateMixin {
+  static const Duration _initialDuration = Duration(milliseconds: 950);
+  static const Duration _liveUpdateDuration = Duration(milliseconds: 350);
+
+  late final AnimationController _controller;
+  bool _isInitialSweep = true;
+
+  double _fromSteps = 0;
+  double _toSteps = 0;
+  double _fromMinutes = 0;
+  double _toMinutes = 0;
+  double _fromCalories = 0;
+  double _toCalories = 0;
+  double _fromStepProg = 0;
+  double _toStepProg = 0;
+  double _fromMinProg = 0;
+  double _toMinProg = 0;
+  double _fromCalProg = 0;
+  double _toCalProg = 0;
+
+  int _safeGoal(StepProgressCircle w) => w.goal > 0 ? w.goal : 6000;
+  int _safeMinGoal(StepProgressCircle w) =>
+      w.minutesGoal > 0 ? w.minutesGoal : 90;
+  double _safeCalGoal(StepProgressCircle w) =>
+      w.caloriesGoal > 0 ? w.caloriesGoal : 500.0;
+
+  int _effectiveMinutes(StepProgressCircle w) =>
+      w.activeMinutes ?? (w.steps / 100).round();
+
+  double _ringFactor(double curvedT, int ringIndex) {
+    if (!_isInitialSweep) return curvedT;
+    switch (ringIndex) {
+      case 0:
+        return (curvedT / 0.85).clamp(0.0, 1.0);
+      case 1:
+        return ((curvedT - 0.08) / 0.85).clamp(0.0, 1.0);
+      default:
+        return ((curvedT - 0.16) / 0.84).clamp(0.0, 1.0);
+    }
+  }
+
+  void _setTargetsFromWidget(StepProgressCircle w, {required bool resetFrom}) {
+    final safeGoal = _safeGoal(w);
+    final safeMinGoal = _safeMinGoal(w);
+    final safeCalGoal = _safeCalGoal(w);
+    final mins = _effectiveMinutes(w);
+
+    final nextSteps = math.max(0, w.steps).toDouble();
+    final nextMinutes = math.max(0, mins).toDouble();
+    final nextCalories = w.caloriesBurned.isFinite && w.caloriesBurned > 0
+        ? w.caloriesBurned
+        : 0.0;
+    final nextStepProg = (nextSteps / safeGoal).clamp(0.0, 1.0);
+    final nextMinProg = (nextMinutes / safeMinGoal).clamp(0.0, 1.0);
+    final nextCalProg = (nextCalories / safeCalGoal).clamp(0.0, 1.0);
+
+    if (resetFrom) {
+      _fromSteps = 0;
+      _fromMinutes = 0;
+      _fromCalories = 0;
+      _fromStepProg = 0;
+      _fromMinProg = 0;
+      _fromCalProg = 0;
+    } else {
+      final curved = Curves.easeOutCubic.transform(_controller.value);
+      final t1 = _ringFactor(curved, 0);
+      final t2 = _ringFactor(curved, 1);
+      final t3 = _ringFactor(curved, 2);
+      _fromSteps = lerpDouble(_fromSteps, _toSteps, t1) ?? nextSteps;
+      _fromMinutes = lerpDouble(_fromMinutes, _toMinutes, t2) ?? nextMinutes;
+      _fromCalories = lerpDouble(_fromCalories, _toCalories, t3) ?? nextCalories;
+      _fromStepProg =
+          lerpDouble(_fromStepProg, _toStepProg, t1) ?? nextStepProg;
+      _fromMinProg = lerpDouble(_fromMinProg, _toMinProg, t2) ?? nextMinProg;
+      _fromCalProg = lerpDouble(_fromCalProg, _toCalProg, t3) ?? nextCalProg;
+    }
+
+    _toSteps = nextSteps;
+    _toMinutes = nextMinutes;
+    _toCalories = nextCalories;
+    _toStepProg = nextStepProg;
+    _toMinProg = nextMinProg;
+    _toCalProg = nextCalProg;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this, duration: _initialDuration);
+    _setTargetsFromWidget(widget, resetFrom: true);
+    if (!widget.isLoading) {
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant StepProgressCircle oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.isLoading && !widget.isLoading) {
+      _isInitialSweep = true;
+      _setTargetsFromWidget(widget, resetFrom: true);
+      _controller.duration = _initialDuration;
+      _controller.forward(from: 0);
+      return;
+    }
+
+    if (widget.isLoading) return;
+
+    final safeGoal = _safeGoal(widget);
+    final safeMinGoal = _safeMinGoal(widget);
+    final safeCalGoal = _safeCalGoal(widget);
+    final nextSteps = math.max(0, widget.steps).toDouble();
+    final nextMinutes = math.max(0, _effectiveMinutes(widget)).toDouble();
+    final nextCalories =
+        widget.caloriesBurned.isFinite && widget.caloriesBurned > 0
+        ? widget.caloriesBurned
+        : 0.0;
+    final nextStepProg = (nextSteps / safeGoal).clamp(0.0, 1.0);
+    final nextMinProg = (nextMinutes / safeMinGoal).clamp(0.0, 1.0);
+    final nextCalProg = (nextCalories / safeCalGoal).clamp(0.0, 1.0);
+
+    final changed =
+        nextSteps != _toSteps ||
+        nextMinutes != _toMinutes ||
+        (nextCalories - _toCalories).abs() > 0.05 ||
+        (nextStepProg - _toStepProg).abs() > 0.0005 ||
+        (nextMinProg - _toMinProg).abs() > 0.0005 ||
+        (nextCalProg - _toCalProg).abs() > 0.0005;
+
+    if (changed) {
+      // Giữ nguyên giá trị đang hiển thị làm mốc bắt đầu mới → không bao giờ giật về 0.
+      _setTargetsFromWidget(widget, resetFrom: false);
+      _isInitialSweep = false;
+      _controller.duration = _liveUpdateDuration;
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (isLoading) {
+    if (widget.isLoading) {
       return const _TodayCardSkeleton();
     }
 
-    final safeGoal = goal > 0 ? goal : 6000;
-    final safeMinGoal = minutesGoal > 0 ? minutesGoal : 90;
-    final safeCalGoal = caloriesGoal > 0 ? caloriesGoal : 500.0;
-
-    // DailyActivity không có trường phút vận động riêng nên ước tính từ bước chân (~100 bước/phút).
-    final estimatedMinutes = (steps / 100).round();
-    final stepProg = (steps / safeGoal).clamp(0.0, 1.0);
-    final minProg = (estimatedMinutes / safeMinGoal).clamp(0.0, 1.0);
-    final calProg = (caloriesBurned / safeCalGoal).clamp(0.0, 1.0);
+    final safeGoal = _safeGoal(widget);
+    final safeMinGoal = _safeMinGoal(widget);
+    final safeCalGoal = _safeCalGoal(widget);
 
     final isDark = AppTheme.isDark(context);
     final secondaryText = AppTheme.secondaryTextColor(context);
+    final showStatusHeader =
+        widget.walkingStatus != null || widget.gpsStatus != null;
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 6),
@@ -76,27 +241,73 @@ class StepProgressCircle extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(26),
-          onTap: onTap,
+          onTap: widget.onTap,
           child: Padding(
             padding: const EdgeInsets.all(20),
-            child: TweenAnimationBuilder<double>(
-              key: ValueKey<int>(steps * 31 + caloriesBurned.round()),
-              tween: Tween<double>(begin: 0, end: 1),
-              duration: _duration,
-              curve: Curves.easeOutCubic,
-              builder: (context, t, _) {
-                // 3 cung quét dần so le nhẹ trong tổng ~1200ms
-                final t1 = (t / 0.85).clamp(0.0, 1.0);
-                final t2 = ((t - 0.08) / 0.85).clamp(0.0, 1.0);
-                final t3 = ((t - 0.16) / 0.84).clamp(0.0, 1.0);
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) {
+                final curved = Curves.easeOutCubic.transform(_controller.value);
+                final t1 = _ringFactor(curved, 0);
+                final t2 = _ringFactor(curved, 1);
+                final t3 = _ringFactor(curved, 2);
 
-                final shownSteps = (steps * t1).round();
-                final shownMinutes = (estimatedMinutes * t2).round();
-                final shownCalories = (caloriesBurned * t3).round();
-                final stepPercent = ((stepProg * t1) * 100).round();
+                final shownSteps =
+                    (lerpDouble(_fromSteps, _toSteps, t1) ?? _toSteps).round();
+                final shownMinutes =
+                    (lerpDouble(_fromMinutes, _toMinutes, t2) ?? _toMinutes)
+                        .round();
+                final shownCalories =
+                    (lerpDouble(_fromCalories, _toCalories, t3) ?? _toCalories)
+                        .round();
+                final curStepProg =
+                    lerpDouble(_fromStepProg, _toStepProg, t1) ?? _toStepProg;
+                final curMinProg =
+                    lerpDouble(_fromMinProg, _toMinProg, t2) ?? _toMinProg;
+                final curCalProg =
+                    lerpDouble(_fromCalProg, _toCalProg, t3) ?? _toCalProg;
+                final stepPercent = (curStepProg * 100).round();
+
+                final footerLeftText =
+                    (widget.distanceText != null &&
+                        widget.distanceText!.isNotEmpty)
+                    ? 'Đạt $stepPercent% · ${widget.distanceText}'
+                    : 'Đạt $stepPercent% mục tiêu bước';
 
                 return Column(
                   children: [
+                    if (showStatusHeader) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: LiveTrackingBadge(
+                                walkingStatus:
+                                    widget.walkingStatus ??
+                                    WalkingStatus.unknown,
+                                sensorStatus:
+                                    widget.sensorStatus ??
+                                    StepSensorStatus.active,
+                                inVehicle: widget.inVehicle,
+                                gpsStatus: widget.gpsStatus ?? GpsStatus.off,
+                                compact: true,
+                              ),
+                            ),
+                          ),
+                          if (widget.gpsStatus != null) ...[
+                            const SizedBox(width: 8),
+                            GpsStatusChip(
+                              status: widget.gpsStatus!,
+                              gpsEnabled: widget.gpsEnabled,
+                              compact: true,
+                              onTap: widget.onToggleGps,
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                    ],
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
@@ -107,7 +318,7 @@ class StepProgressCircle extends StatelessWidget {
                               _ActivityStatRow(
                                 label: 'Bước chân',
                                 icon: FontAwesomeIcons.personWalking,
-                                color: _stepsColor,
+                                color: StepProgressCircle._stepsColor,
                                 value: '$shownSteps',
                                 unit: '/ $safeGoal bước',
                                 isPrimary: true,
@@ -116,7 +327,7 @@ class StepProgressCircle extends StatelessWidget {
                               _ActivityStatRow(
                                 label: 'Thời gian vận động',
                                 icon: FontAwesomeIcons.stopwatch,
-                                color: _minutesColor,
+                                color: StepProgressCircle._minutesColor,
                                 value: '$shownMinutes',
                                 unit: '/ $safeMinGoal phút',
                               ),
@@ -124,7 +335,7 @@ class StepProgressCircle extends StatelessWidget {
                               _ActivityStatRow(
                                 label: 'Năng lượng tiêu hao',
                                 icon: FontAwesomeIcons.fireFlameCurved,
-                                color: _caloriesColor,
+                                color: StepProgressCircle._caloriesColor,
                                 value: '$shownCalories',
                                 unit: '/ ${safeCalGoal.toInt()} kcal',
                               ),
@@ -138,12 +349,12 @@ class StepProgressCircle extends StatelessWidget {
                           child: CustomPaint(
                             size: const Size(132, 132),
                             painter: _HeartActivityRingsPainter(
-                              outerProgress: stepProg * t1,
-                              middleProgress: minProg * t2,
-                              innerProgress: calProg * t3,
-                              outerColor: _stepsColor,
-                              middleColor: _minutesColor,
-                              innerColor: _caloriesColor,
+                              outerProgress: curStepProg,
+                              middleProgress: curMinProg,
+                              innerProgress: curCalProg,
+                              outerColor: StepProgressCircle._stepsColor,
+                              middleColor: StepProgressCircle._minutesColor,
+                              innerColor: StepProgressCircle._caloriesColor,
                               isDark: isDark,
                             ),
                           ),
@@ -167,12 +378,14 @@ class StepProgressCircle extends StatelessWidget {
                               const FaIcon(
                                 FontAwesomeIcons.personWalking,
                                 size: 14,
-                                color: _stepsColor,
+                                color: StepProgressCircle._stepsColor,
                               ),
                               const SizedBox(width: 6),
                               Flexible(
                                 child: Text(
-                                  'Đạt $stepPercent% mục tiêu bước',
+                                  footerLeftText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
@@ -183,23 +396,32 @@ class StepProgressCircle extends StatelessWidget {
                             ],
                           ),
                         ),
-                        Row(
-                          children: [
-                            const FaIcon(
-                              FontAwesomeIcons.utensils,
-                              size: 13,
-                              color: Color(0xFFFB8C00),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Ăn vào: ${caloriesEaten.toInt()} kcal',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: secondaryText,
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              const FaIcon(
+                                FontAwesomeIcons.utensils,
+                                size: 13,
+                                color: Color(0xFFFB8C00),
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  'Ăn vào: ${widget.caloriesEaten.toInt()} kcal',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: secondaryText,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),

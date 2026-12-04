@@ -6,13 +6,16 @@ import '../../../app/app_dependencies.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/constants/foods.dart';
 import '../../../core/utils/date_utils.dart';
-import '../../../core/utils/units_utils.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../../../shared/widgets/fade_slide_in.dart';
+import '../../gamification/gamification.dart';
+import '../../nutrition/nutrition.dart';
 import '../data/daily_activity.dart';
 import '../domain/activity_cubit.dart';
+import '../tracking/step_tracking_provider.dart';
+import 'widgets/realtime_activity_card.dart';
 
-/// UC07: bước chân + calo theo ngày/tuần, ghi bữa ăn.
+/// UC07: bước chân + calo theo ngày/tuần, đề xuất món ăn, thử thách & ghi bữa ăn.
 class ActivityScreen extends StatelessWidget {
   const ActivityScreen({super.key});
 
@@ -22,7 +25,6 @@ class ActivityScreen extends StatelessWidget {
     return ValueListenableBuilder(
       valueListenable: prefs.listenable,
       builder: (context, box, child) {
-        final secondaryText = AppTheme.secondaryTextColor(context);
         return BlocConsumer<ActivityCubit, ActivityState>(
           listener: (context, state) {
             if (state is ActivityError) {
@@ -43,68 +45,20 @@ class ActivityScreen extends StatelessWidget {
             }
             final s = state as ActivityLoaded;
             final a = s.todayActivity;
-            final distStr = UnitsUtils.formatDistanceFromSteps(a.steps, prefs);
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               children: FadeSlideIn.stagger([
                 const SectionTitle('Hôm nay'),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.directions_walk_rounded,
-                              size: 44,
-                              color: Color(0xFF00C853),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                '${a.steps} / ${prefs.goalSteps} bước',
-                                style: const TextStyle(
-                                  fontSize: 30,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Quãng đường ước tính: $distStr',
-                          style: const TextStyle(fontSize: 17),
-                        ),
-                        Text(
-                          'Calo tiêu hao (ước tính từ số bước): ${a.caloriesBurned.toStringAsFixed(0)} / ${prefs.goalCaloriesBurned} kcal',
-                          style: const TextStyle(fontSize: 17),
-                        ),
-                        Text(
-                          'Calo ăn vào: ${a.caloriesEaten.toStringAsFixed(0)} / ${prefs.goalCaloriesIntake} kcal',
-                          style: const TextStyle(fontSize: 17),
-                        ),
-                        if (a.steps == 0)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Text(
-                              'Chưa có dữ liệu bước chân. Cần cấp quyền "Hoạt động thể chất" và điện thoại có cảm biến đếm bước. Số bước tính từ lần mở app đầu tiên trong ngày.',
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: secondaryText,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
+                RealtimeActivityCard(
+                  prefs: prefs,
+                  caloriesEaten: a.caloriesEaten,
                 ),
+                const ActivityGamificationBanner(),
                 const SectionTitle('Bước chân 7 ngày'),
                 _StepsChart(week: s.weekActivities),
                 const SectionTitle('Calo 7 ngày'),
                 _CaloriesChart(week: s.weekActivities),
+                const MealSuggestionSection(),
                 SectionTitle(
                   'Bữa ăn hôm nay',
                   trailing: TextButton.icon(
@@ -329,8 +283,14 @@ class _StepsChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final days = week.map<DateTime>((e) => e.date).toList();
-    final hasData = week.any((e) => e.steps > 0);
+    final liveSteps = context.select<StepTrackingProvider, int>((p) => p.steps);
+    final now = DateTime.now();
+    final effectiveWeek = [
+      for (final e in week)
+        isSameDay(e.date, now) ? e.copyWith(steps: liveSteps) : e,
+    ];
+    final days = effectiveWeek.map<DateTime>((e) => e.date).toList();
+    final hasData = effectiveWeek.any((e) => e.steps > 0);
     if (!hasData) {
       return const Card(
         child: Padding(
@@ -345,16 +305,16 @@ class _StepsChart extends StatelessWidget {
         child: SizedBox(
           height: 200,
           child: BarChart(
-            duration: const Duration(milliseconds: 800),
+            duration: const Duration(milliseconds: 350),
             curve: Curves.easeOutCubic,
             BarChartData(
               barGroups: [
-                for (var i = 0; i < week.length; i++)
+                for (var i = 0; i < effectiveWeek.length; i++)
                   BarChartGroupData(
                     x: i,
                     barRods: [
                       BarChartRodData(
-                        toY: week[i].steps.toDouble(),
+                        toY: effectiveWeek[i].steps.toDouble(),
                         color: const Color(0xFF00C853),
                         width: 18,
                         borderRadius: BorderRadius.circular(4),
@@ -394,8 +354,16 @@ class _CaloriesChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final days = week.map<DateTime>((e) => e.date).toList();
-    final hasData = week.any(
+    final liveBurned = context.select<StepTrackingProvider, double>(
+      (p) => p.caloriesKcal,
+    );
+    final now = DateTime.now();
+    final effectiveWeek = [
+      for (final e in week)
+        isSameDay(e.date, now) ? e.copyWith(caloriesBurned: liveBurned) : e,
+    ];
+    final days = effectiveWeek.map<DateTime>((e) => e.date).toList();
+    final hasData = effectiveWeek.any(
       (e) => e.caloriesEaten > 0 || e.caloriesBurned > 0,
     );
     if (!hasData) {
@@ -414,22 +382,22 @@ class _CaloriesChart extends StatelessWidget {
             SizedBox(
               height: 200,
               child: BarChart(
-                duration: const Duration(milliseconds: 800),
+                duration: const Duration(milliseconds: 350),
                 curve: Curves.easeOutCubic,
                 BarChartData(
                   barGroups: [
-                    for (var i = 0; i < week.length; i++)
+                    for (var i = 0; i < effectiveWeek.length; i++)
                       BarChartGroupData(
                         x: i,
                         barsSpace: 2,
                         barRods: [
                           BarChartRodData(
-                            toY: week[i].caloriesEaten,
+                            toY: effectiveWeek[i].caloriesEaten,
                             color: const Color(0xFFF57C00),
                             width: 9,
                           ),
                           BarChartRodData(
-                            toY: week[i].caloriesBurned,
+                            toY: effectiveWeek[i].caloriesBurned,
                             color: const Color(0xFF2979FF),
                             width: 9,
                           ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:provider/provider.dart';
 
 import '../../../app/app_dependencies.dart';
 import '../../../app/app_shell.dart';
@@ -10,13 +11,18 @@ import '../../../core/utils/units_utils.dart';
 import '../../../core/utils/user_prefs.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../../../shared/widgets/fade_slide_in.dart';
+import '../../../shared/widgets/gps_status_chip.dart';
 import '../../../shared/widgets/metric_card.dart';
 import '../../../shared/widgets/smooth_page_route.dart';
 import '../../../shared/widgets/step_progress_circle.dart';
 import '../../activity/domain/activity_cubit.dart';
 import '../../activity/presentation/activity_screen.dart';
+import '../../activity/tracking/activity_metrics.dart';
+import '../../activity/tracking/step_tracking_provider.dart';
 import '../../alerts/data/alert.dart';
 import '../../alerts/domain/alert_cubit.dart';
+import '../../gamification/gamification.dart';
+import '../../nutrition/nutrition.dart';
 import '../../recommendations/domain/recommendation_cubit.dart';
 import '../../recommendations/presentation/recommendations_screen.dart';
 import '../../scan/presentation/scan_device_screen.dart';
@@ -33,6 +39,8 @@ class DashboardScreen extends StatelessWidget {
     final activity = context.read<ActivityCubit>();
     final alerts = context.read<AlertCubit>();
     final recs = context.read<RecommendationCubit>();
+    final tracking = context.read<StepTrackingProvider>();
+    final gamification = context.read<GamificationCubit>();
 
     await deps.sync.syncAll();
     await Future.wait([
@@ -40,6 +48,8 @@ class DashboardScreen extends StatelessWidget {
       activity.loadToday(),
       alerts.refresh(),
       recs.refresh(),
+      tracking.reloadFromStore(),
+      gamification.recompute(),
     ]);
   }
 
@@ -72,11 +82,12 @@ class DashboardScreen extends StatelessWidget {
                       // 1. Header thương hiệu riêng
                       const FadeSlideIn(index: 0, child: _DashboardHeader()),
 
-                      // 2. Thẻ "Hôm nay" (3 dòng chỉ số + vòng hoạt động hình trái tim 3 cung)
+                      // 2. Thẻ "Hôm nay" (3 dòng chỉ số realtime + GPS chip + vòng hoạt động hình trái tim)
                       if (prefs.isSectionEnabled('today'))
                         FadeSlideIn(
                           index: 1,
                           child: _StepSection(
+                            prefs: prefs,
                             goalSteps: prefs.goalSteps,
                             goalMinutes: prefs.goalActiveMinutes,
                             goalCaloriesBurned: prefs.goalCaloriesBurned,
@@ -87,12 +98,28 @@ class DashboardScreen extends StatelessWidget {
                       if (prefs.isSectionEnabled('quickActions'))
                         const FadeSlideIn(index: 2, child: _QuickActionsRow()),
 
-                      // 4. Thẻ Ăn uống (Calo ăn vào hôm nay + nút Ghi)
+                      // 4. Dải 2 thẻ truy cập nhanh Thử thách & Huy chương
+                      if (prefs.isSectionEnabled('gamification'))
+                        const FadeSlideIn(
+                          index: 3,
+                          child: GamificationShortcutRow(),
+                        ),
+
+                      // 5. Thẻ Ăn uống (Calo ăn vào hôm nay + nút Ghi)
                       if (prefs.isSectionEnabled('meals'))
                         FadeSlideIn(
-                          index: 3,
+                          index: 4,
                           child: _MealSummaryCard(
                             calorieTarget: prefs.goalCaloriesIntake,
+                          ),
+                        ),
+
+                      // 6. Thẻ Gợi ý bữa ăn thông minh (Sáng/Trưa/Tối/Phụ + ghi 1 chạm)
+                      if (prefs.isSectionEnabled('mealSuggestions'))
+                        FadeSlideIn(
+                          index: 5,
+                          child: MealSuggestionCompactCard(
+                            onSeeAllTap: () => AppShell.switchTab(context, 2),
                           ),
                         ),
 
@@ -259,44 +286,146 @@ class _DashboardHeaderState extends State<_DashboardHeader> {
 
 class _StepSection extends StatelessWidget {
   const _StepSection({
+    required this.prefs,
     required this.goalSteps,
     required this.goalMinutes,
     required this.goalCaloriesBurned,
   });
 
+  final UserPrefs prefs;
   final int goalSteps;
   final int goalMinutes;
   final int goalCaloriesBurned;
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<ActivityCubit, ActivityState>(
-      builder: (context, state) {
-        if (state is! ActivityLoaded) {
-          return StepProgressCircle(
-            steps: 0,
-            goal: goalSteps,
-            minutesGoal: goalMinutes,
-            caloriesGoal: goalCaloriesBurned.toDouble(),
-            caloriesBurned: 0,
-            caloriesEaten: 0,
-            isLoading: true,
-            onTap: () => AppShell.switchTab(context, 2),
-          );
-        }
-        final a = state.todayActivity;
-        return StepProgressCircle(
-          steps: a.steps,
-          goal: goalSteps,
-          minutesGoal: goalMinutes,
-          caloriesGoal: goalCaloriesBurned.toDouble(),
-          caloriesBurned: a.caloriesBurned,
-          caloriesEaten: a.caloriesEaten,
-          onTap: () => AppShell.switchTab(context, 2),
+    return Selector<StepTrackingProvider, _LiveTodayData>(
+      selector: (_, p) => _LiveTodayData(
+        steps: p.steps,
+        distanceKm: p.distanceKm,
+        caloriesKcal: p.caloriesKcal,
+        activeMinutes: p.activeMinutes,
+        strideM: p.strideM,
+        walkingStatus: p.walkingStatus,
+        sensorStatus: p.sensorStatus,
+        gpsStatus: p.gpsStatus,
+        gpsEnabled: p.gpsEnabled,
+        inVehicle: p.inVehicle,
+        isStarted: p.isStarted,
+      ),
+      builder: (context, live, _) {
+        return BlocBuilder<ActivityCubit, ActivityState>(
+          builder: (context, state) {
+            final isLoading = state is! ActivityLoaded && !live.isStarted;
+            final caloriesEaten = state is ActivityLoaded
+                ? state.todayActivity.caloriesEaten
+                : 0.0;
+            if (isLoading) {
+              return StepProgressCircle(
+                steps: 0,
+                goal: goalSteps,
+                minutesGoal: goalMinutes,
+                caloriesGoal: goalCaloriesBurned.toDouble(),
+                caloriesBurned: 0,
+                caloriesEaten: 0,
+                isLoading: true,
+                onTap: () => AppShell.switchTab(context, 2),
+              );
+            }
+            final effectiveDistanceKm = live.distanceKm > 0
+                ? live.distanceKm
+                : ActivityMetrics.distanceKmFromSteps(live.steps, live.strideM);
+            final effectiveMinutes = live.activeMinutes > 0
+                ? live.activeMinutes
+                : ActivityMetrics.fallbackActiveMinutes(live.steps);
+            final distanceText = UnitsUtils.formatDistanceKm(
+              effectiveDistanceKm,
+              prefs,
+            );
+            return StepProgressCircle(
+              steps: live.steps,
+              goal: goalSteps,
+              minutesGoal: goalMinutes,
+              caloriesGoal: goalCaloriesBurned.toDouble(),
+              caloriesBurned: live.caloriesKcal,
+              caloriesEaten: caloriesEaten,
+              activeMinutes: effectiveMinutes,
+              distanceText: distanceText,
+              walkingStatus: live.walkingStatus,
+              sensorStatus: live.sensorStatus,
+              gpsStatus: live.gpsStatus,
+              gpsEnabled: live.gpsEnabled,
+              inVehicle: live.inVehicle,
+              onToggleGps: () => handleGpsChipTap(
+                context,
+                context.read<StepTrackingProvider>(),
+              ),
+              onTap: () => AppShell.switchTab(context, 2),
+            );
+          },
         );
       },
     );
   }
+}
+
+class _LiveTodayData {
+  const _LiveTodayData({
+    required this.steps,
+    required this.distanceKm,
+    required this.caloriesKcal,
+    required this.activeMinutes,
+    required this.strideM,
+    required this.walkingStatus,
+    required this.sensorStatus,
+    required this.gpsStatus,
+    required this.gpsEnabled,
+    required this.inVehicle,
+    required this.isStarted,
+  });
+
+  final int steps;
+  final double distanceKm;
+  final double caloriesKcal;
+  final int activeMinutes;
+  final double strideM;
+  final WalkingStatus walkingStatus;
+  final StepSensorStatus sensorStatus;
+  final GpsStatus gpsStatus;
+  final bool gpsEnabled;
+  final bool inVehicle;
+  final bool isStarted;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _LiveTodayData &&
+          steps == other.steps &&
+          (distanceKm - other.distanceKm).abs() < 0.001 &&
+          (caloriesKcal - other.caloriesKcal).abs() < 0.1 &&
+          activeMinutes == other.activeMinutes &&
+          (strideM - other.strideM).abs() < 0.001 &&
+          walkingStatus == other.walkingStatus &&
+          sensorStatus == other.sensorStatus &&
+          gpsStatus == other.gpsStatus &&
+          gpsEnabled == other.gpsEnabled &&
+          inVehicle == other.inVehicle &&
+          isStarted == other.isStarted;
+
+  @override
+  int get hashCode => Object.hash(
+    steps,
+    distanceKm.toStringAsFixed(3),
+    caloriesKcal.toStringAsFixed(1),
+    activeMinutes,
+    strideM.toStringAsFixed(3),
+    walkingStatus,
+    sensorStatus,
+    gpsStatus,
+    gpsEnabled,
+    inVehicle,
+    isStarted,
+  );
 }
 
 class _QuickActionsRow extends StatelessWidget {
@@ -305,6 +434,7 @@ class _QuickActionsRow extends StatelessWidget {
   void _showMoreActionsSheet(BuildContext context) {
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       showDragHandle: true,
       backgroundColor: AppTheme.cardBg(context),
       shape: const RoundedRectangleBorder(
@@ -313,7 +443,7 @@ class _QuickActionsRow extends StatelessWidget {
       builder: (ctx) {
         final primaryText = AppTheme.primaryTextColor(ctx);
         return SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -366,6 +496,41 @@ class _QuickActionsRow extends StatelessWidget {
                   onTap: () {
                     Navigator.pop(ctx);
                     showAddMealSheet(context);
+                  },
+                ),
+                _SheetActionTile(
+                  faIcon: FontAwesomeIcons.bowlFood,
+                  color: const Color(0xFFFF7043),
+                  title: 'Gợi ý món ăn',
+                  subtitle:
+                      'Thực đơn món Việt theo calo còn lại và tình trạng sức khỏe',
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    showFoodSuggestionSheet(context);
+                  },
+                ),
+                _SheetActionTile(
+                  faIcon: FontAwesomeIcons.flagCheckered,
+                  color: const Color(0xFF2979FF),
+                  title: 'Thử thách',
+                  subtitle: 'Tham gia thử thách ngày, tuần và tháng để rèn thói quen',
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    Navigator.of(
+                      context,
+                    ).push(buildSmoothRoute<void>(const ChallengesScreen()));
+                  },
+                ),
+                _SheetActionTile(
+                  faIcon: FontAwesomeIcons.medal,
+                  color: const Color(0xFFFFB300),
+                  title: 'Huy chương',
+                  subtitle: 'Xem tủ thành tựu và tiến độ mở khóa huy chương',
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    Navigator.of(
+                      context,
+                    ).push(buildSmoothRoute<void>(const AchievementsScreen()));
                   },
                 ),
                 _SheetActionTile(
