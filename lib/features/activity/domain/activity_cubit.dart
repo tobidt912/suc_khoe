@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/utils/date_utils.dart';
 import '../data/daily_activity.dart';
 import '../data/meal_log.dart';
 import '../data/meal_service.dart';
@@ -35,42 +36,44 @@ class ActivityError extends ActivityState {
   const ActivityError(this.message);
 }
 
+/// Quáº£n lÃ½ bá»¯a Äƒn, calo Äƒn vÃ o vÃ  dá»¯ liá»‡u 7 ngÃ y.
+///
+/// KHÃ”NG nghe cáº£m biáº¿n: sá»‘ bÆ°á»›c/quÃ£ng Ä‘Æ°á»ng/phÃºt váº­n Ä‘á»™ng realtime do
+/// `StepTrackingProvider` (writer duy nháº¥t) ghi Hive rá»“i Ä‘áº©y sang qua [applyLiveToday].
 class ActivityCubit extends Cubit<ActivityState> {
   ActivityCubit(this._steps, this._meals) : super(const ActivityInitial());
 
   final StepService _steps;
   final MealService _meals;
 
-  /// Gọi sau khi dữ liệu thay đổi (cập nhật đề xuất UC08).
+  /// Gá»i sau khi dá»¯ liá»‡u thay Ä‘á»•i (cáº­p nháº­t Ä‘á» xuáº¥t UC08).
   Future<void> Function()? onDataChanged;
 
-  StreamSubscription<int>? _sub;
   List<DailyActivity> _week = const [];
 
   Future<void> loadToday() async {
     emit(const ActivityLoading());
     try {
-      final today = await _steps.getTodayActivity();
+      final today = await _steps.updateToday();
       final meals = await _meals.getMealsByDate(DateTime.now());
       _week = await _steps.getWeek();
       emit(ActivityLoaded(today, _week, meals));
-      _listenSteps();
       await onDataChanged?.call();
     } catch (_) {
-      emit(const ActivityError('Không thể tải dữ liệu vận động'));
+      emit(const ActivityError('KhÃ´ng thá»ƒ táº£i dá»¯ liá»‡u váº­n Ä‘á»™ng'));
     }
   }
 
-  /// Tải lại số liệu sau khi dữ liệu remote được áp vào Hive (không kích hoạt onDataChanged/sync).
+  /// Táº£i láº¡i sá»‘ liá»‡u sau khi dá»¯ liá»‡u remote Ä‘Æ°á»£c Ã¡p vÃ o Hive (khÃ´ng kÃ­ch hoáº¡t onDataChanged/sync).
   Future<void> refresh() async {
     if (state is! ActivityLoaded) return;
     try {
-      final today = await _steps.getTodayActivity();
+      final today = await _steps.updateToday();
       final meals = await _meals.getMealsByDate(DateTime.now());
       _week = await _steps.getWeek();
       emit(ActivityLoaded(today, _week, meals));
     } catch (_) {
-      // Giữ nguyên trạng thái hiện tại nếu lỗi đọc.
+      // Giá»¯ nguyÃªn tráº¡ng thÃ¡i hiá»‡n táº¡i náº¿u lá»—i Ä‘á»c.
     }
   }
 
@@ -84,24 +87,28 @@ class ActivityCubit extends Cubit<ActivityState> {
         await loadToday();
       }
     } catch (_) {
-      emit(const ActivityError('Không thể tải dữ liệu tuần'));
+      emit(const ActivityError('KhÃ´ng thá»ƒ táº£i dá»¯ liá»‡u tuáº§n'));
     }
   }
 
-  void _listenSteps() {
-    _sub ??= _steps.stepsStream.listen((steps) async {
-      try {
-        final today = await _steps.updateToday(steps: steps);
-        final current = state;
-        if (current is ActivityLoaded) {
-          emit(
-            ActivityLoaded(today, current.weekActivities, current.todayMeals),
-          );
-        }
-      } catch (_) {
-        // Bỏ qua lỗi ghi tạm thời của luồng bước chân.
-      }
-    }, onError: (_) {});
+  /// Nháº­n báº£n ghi hÃ´m nay vá»«a Ä‘Æ°á»£c `StepTrackingProvider` lÆ°u Hive: cáº­p nháº­t tháº» hÃ´m nay
+  /// vÃ  cá»™t hÃ´m nay trong biá»ƒu Ä‘á»“ 7 ngÃ y mÃ  KHÃ”NG Ä‘á»c láº¡i Hive, KHÃ”NG gá»i [onDataChanged]
+  /// (trÃ¡nh sinh láº¡i Ä‘á» xuáº¥t + Ä‘á»“ng bá»™ má»—i vÃ i giÃ¢y).
+  void applyLiveToday(DailyActivity today) {
+    if (isClosed) return;
+    final current = state;
+    if (current is! ActivityLoaded) return;
+    if (!isSameDay(today.date, current.todayActivity.date)) {
+      // ÄÃ£ sang ngÃ y má»›i: táº£i láº¡i Ä‘áº§y Ä‘á»§ (bá»¯a Äƒn, tuáº§n) cho ngÃ y má»›i.
+      unawaited(refresh());
+      return;
+    }
+    final week = [
+      for (final a in current.weekActivities)
+        isSameDay(a.date, today.date) ? today : a,
+    ];
+    _week = week;
+    emit(ActivityLoaded(today, week, current.todayMeals));
   }
 
   Future<void> addMeal({
@@ -112,7 +119,7 @@ class ActivityCubit extends Cubit<ActivityState> {
     if (name.trim().isEmpty || calories < 0 || calories > 5000) {
       emit(
         const ActivityError(
-          'Tên món không được trống và calo phải từ 0 đến 5000',
+          'TÃªn mÃ³n khÃ´ng Ä‘Æ°á»£c trá»‘ng vÃ  calo pháº£i tá»« 0 Ä‘áº¿n 5000',
         ),
       );
       return;
@@ -131,13 +138,7 @@ class ActivityCubit extends Cubit<ActivityState> {
       emit(ActivityLoaded(today, _week, meals));
       await onDataChanged?.call();
     } catch (_) {
-      emit(const ActivityError('Không thể lưu bữa ăn'));
+      emit(const ActivityError('KhÃ´ng thá»ƒ lÆ°u bá»¯a Äƒn'));
     }
-  }
-
-  @override
-  Future<void> close() async {
-    await _sub?.cancel();
-    return super.close();
   }
 }
