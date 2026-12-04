@@ -34,28 +34,65 @@ class SyncService {
 
   static const Duration _timeout = Duration(seconds: 8);
   bool _running = false;
+  bool _rerunRequested = false;
+  Future<void>? _inFlight;
 
   bool get canSync => auth.isFirebaseConfigured && auth.currentUserId != null;
 
+  /// `true` khi một lượt [syncAll] đang chạy.
+  bool get isSyncing => _running;
+
   FirebaseFirestore get _db => FirebaseFirestore.instance;
 
-  Future<void> syncAll() async {
-    if (!canSync || _running) return;
+  /// Đồng bộ 2 chiều. Nếu được gọi khi đang có lượt chạy, yêu cầu được XẾP HÀNG:
+  /// lượt hiện tại sẽ chạy lại thêm đúng 1 vòng sau khi xong (để dữ liệu mới ghi
+  /// trong lúc đang sync — vd. vừa nhập file — không bị bỏ sót), và Future trả về
+  /// chỉ hoàn tất sau vòng chạy lại đó.
+  Future<void> syncAll() {
+    if (!canSync) return Future<void>.value();
+    if (_running) {
+      _rerunRequested = true;
+      return _inFlight ?? Future<void>.value();
+    }
     _running = true;
+    final future = _runSyncLoop();
+    _inFlight = future;
+    return future;
+  }
+
+  Future<void> _runSyncLoop() async {
     try {
-      final uid = auth.currentUserId!;
-      await _pullRecords(uid);
-      await _pullMeals(uid);
-      await _pushRecords(uid);
-      await _pushMeals(uid);
-      await _pushActivities(uid);
-      await _pushThresholds(uid);
-      await _pushAlerts(uid);
-      await _pushRecommendations(uid);
-    } catch (_) {
-      // Offline hoặc lỗi quyền: giữ nguyên dữ liệu local, lần sau thử lại.
+      do {
+        _rerunRequested = false;
+        final uid = auth.currentUserId;
+        if (uid == null || !canSync) break;
+        try {
+          await _pullRecords(uid);
+          await _pullMeals(uid);
+          await _pushRecords(uid);
+          await _pushMeals(uid);
+          await _pushActivities(uid);
+          await _pushThresholds(uid);
+          await _pushAlerts(uid);
+          await _pushRecommendations(uid);
+        } catch (_) {
+          // Offline hoặc lỗi quyền: giữ nguyên dữ liệu local, lần sau thử lại.
+        }
+      } while (_rerunRequested);
     } finally {
       _running = false;
+      _rerunRequested = false;
+      _inFlight = null;
+    }
+  }
+
+  /// Phát tên collection đã thay đổi do thao tác LOCAL hàng loạt (vd. nhập dữ liệu)
+  /// qua cùng luồng [remoteChanges] để app làm mới cubit/provider như khi có thay đổi remote.
+  /// Ngoài 6 collection thật còn hỗ trợ pseudo-collection `'profile'` và `'gamification'`.
+  void notifyLocalChanges(Iterable<String> collections) {
+    if (_remoteChanges.isClosed) return;
+    for (final c in collections.toSet()) {
+      _remoteChanges.add(c);
     }
   }
 
@@ -520,6 +557,10 @@ class SyncService {
         caloriesEaten: (d['caloriesEaten'] as num).toDouble(),
         updatedAt: remoteUpdated,
         isSynced: true,
+        // distanceKm / activeMinutes chỉ có ở Hive (không lên Firestore):
+        // giữ giá trị local để remote không ghi đè mất.
+        distanceKm: local?.distanceKm ?? 0,
+        activeMinutes: local?.activeMinutes ?? 0,
       ),
     );
     return true;
