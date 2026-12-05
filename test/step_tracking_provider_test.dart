@@ -333,4 +333,116 @@ void main() {
     expect(a.activeMinutes, 9);
     expect(a.caloriesBurned, 21);
   });
+
+  group('Trạng thái đi bộ (lỗi kẹt "Đứng yên" trên máy thật)', () {
+    const idle = Duration(milliseconds: 300);
+
+    StepTrackingProvider makeIdle(FakeSensors sensors, {FakeGps? gps}) =>
+        StepTrackingProvider(
+          steps: steps,
+          prefs: prefs,
+          heightCm: () => 170,
+          weightKgLoader: () async => 60,
+          sensors: sensors,
+          gps: gps ?? FakeGps(),
+          clock: () => fakeNow,
+          observeLifecycle: false,
+          walkingIdleTimeout: idle,
+        );
+
+    test('đi → đứng (stopped) → đi tiếp CHỈ với rawSteps tăng → lập tức "walking", '
+        'rồi hết bước → tự "stopped"', () async {
+      final sensors = FakeSensors();
+      final p = makeIdle(sensors);
+      await p.start();
+
+      sensors.raw.add(1000); // mốc
+      await settle();
+      advance(const Duration(milliseconds: 100));
+      sensors.raw.add(1002);
+      await settle();
+      expect(p.walkingStatus, WalkingStatus.walking);
+
+      // Dừng lại: TYPE_STEP_DETECTOR báo 'stopped' (không còn bước gần đây).
+      advance(const Duration(seconds: 3));
+      sensors.pedestrian.add('stopped');
+      await settle();
+      expect(p.walkingStatus, WalkingStatus.stopped);
+
+      // Đi tiếp: máy KHÔNG phát lại 'walking', chỉ bộ đếm bước tăng.
+      advance(const Duration(milliseconds: 100));
+      sensors.raw.add(1004);
+      await settle();
+      expect(p.walkingStatus, WalkingStatus.walking);
+
+      // 'stopped' nhiễu ngay sau một bước thật → bị bỏ qua.
+      advance(const Duration(milliseconds: 100));
+      sensors.pedestrian.add('stopped');
+      await settle();
+      expect(p.walkingStatus, WalkingStatus.walking);
+
+      advance(const Duration(milliseconds: 100));
+      sensors.raw.add(1006);
+      await settle();
+      expect(p.walkingStatus, WalkingStatus.walking);
+      expect(p.steps, 6);
+
+      // Không còn bước: hết walkingIdleTimeout → tự chuyển đứng yên và báo UI.
+      var notified = 0;
+      p.addListener(() => notified++);
+      advance(const Duration(seconds: 1));
+      await Future<void>.delayed(idle * 2);
+      await settle();
+      expect(p.walkingStatus, WalkingStatus.stopped);
+      expect(notified, greaterThan(0));
+
+      // Đi lại lần nữa → hồi phục ngay, không cần reload.
+      advance(const Duration(milliseconds: 100));
+      sensors.raw.add(1008);
+      await settle();
+      expect(p.walkingStatus, WalkingStatus.walking);
+      expect(p.steps, 8);
+      p.dispose();
+    });
+
+    test('GPS trong nhà trả stationary khi rawSteps tăng đều → vẫn "walking", không kẹt "Đứng yên"', () async {
+      final sensors = FakeSensors();
+      final gps = FakeGps();
+      final p = makeIdle(sensors, gps: gps);
+      await p.start();
+      expect(await p.setGpsEnabled(true), isTrue);
+      await settle();
+
+      sensors.raw.add(2000); // mốc
+      await settle();
+      final t0 = DateTime.now();
+      var raw = 2000;
+      for (var i = 1; i <= 12; i++) {
+        advance(const Duration(milliseconds: 150));
+        raw += 1;
+        sensors.raw.add(raw);
+        // Toạ độ gần như đứng yên (sai số GPS > quãng đi ngắn trong nhà).
+        gps.handleSample(
+          GpsSample(
+            lat: 10.7769 + (i.isEven ? 0.000005 : 0),
+            lng: 106.7009,
+            accuracyM: 12,
+            time: t0.add(Duration(seconds: i * 3)),
+            speedMps: 0.1,
+          ),
+        );
+        await settle();
+        expect(p.walkingStatus, WalkingStatus.walking, reason: 'bước $i');
+      }
+      expect(p.motion, isNot(MotionClass.walking));
+      expect(p.steps, 12);
+
+      // Ngừng bước: GPS đứng yên không giữ trạng thái đi bộ → tự "stopped".
+      advance(const Duration(seconds: 1));
+      await Future<void>.delayed(idle * 2);
+      await settle();
+      expect(p.walkingStatus, WalkingStatus.stopped);
+      p.dispose();
+    });
+  });
 }
