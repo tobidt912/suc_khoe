@@ -8,8 +8,10 @@ import '../../../app/theme/app_theme.dart';
 import '../../../app/theme/theme_cubit.dart';
 import '../../../core/sync/data_import_models.dart';
 import '../../../core/sync/data_management_service.dart';
+import '../../../core/update/app_update_service.dart';
 import '../../../core/utils/user_prefs.dart';
 import '../../../shared/widgets/smooth_page_route.dart';
+import '../../../shared/widgets/update_available_dialog.dart';
 import '../../activity/tracking/step_tracking_provider.dart';
 import '../../auth/data/auth_service.dart';
 import '../../auth/domain/auth_cubit.dart';
@@ -30,6 +32,66 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _exporting = false;
   bool _importing = false;
+  bool _checkingUpdate = false;
+  String? _versionLabel;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadVersionLabel();
+  }
+
+  Future<void> _loadVersionLabel() async {
+    final label = await context
+        .read<AppDependencies>()
+        .updates
+        .getCurrentVersionLabel();
+    if (mounted) setState(() => _versionLabel = label);
+  }
+
+  /// Kiểm tra thủ công: luôn báo bản mới (kể cả bản từng bị "Bỏ qua").
+  Future<void> _checkForUpdate() async {
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+    final updates = context.read<AppDependencies>().updates;
+    final messenger = ScaffoldMessenger.of(context);
+    final result = await updates.checkForUpdate(force: true);
+    if (!mounted) return;
+    setState(() {
+      _checkingUpdate = false;
+      _versionLabel = result.currentVersion;
+    });
+    switch (result.status) {
+      case AppUpdateStatus.updateAvailable:
+        await showUpdateAvailableDialog(
+          context,
+          result: result,
+          service: updates,
+        );
+      case AppUpdateStatus.upToDate:
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              'Bạn đang dùng phiên bản mới nhất (${AppUpdateService.displayVersion(result.currentVersion)}).',
+            ),
+          ),
+        );
+      case AppUpdateStatus.noRelease:
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Chưa có bản phát hành nào trên GitHub.'),
+          ),
+        );
+      case AppUpdateStatus.error:
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              result.errorMessage ?? 'Không kiểm tra được bản cập nhật.',
+            ),
+          ),
+        );
+    }
+  }
 
   String _formatThousands(int value) {
     final s = value.toString();
@@ -495,6 +557,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Text(
                 'Dữ liệu cá nhân được lưu trữ an toàn trên thiết bị và đồng bộ tự động với tài khoản của bạn.',
                 style: TextStyle(fontSize: 14, color: secondaryText),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 6),
+              child: Text(
+                'Ứng dụng',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: secondaryText,
+                ),
+              ),
+            ),
+            Card(
+              child: _MenuRow(
+                icon: Icons.system_update_rounded,
+                iconColor: const Color(0xFF00C853),
+                title: 'Kiểm tra cập nhật',
+                subtitle: 'Tải bản mới nhất từ GitHub Releases',
+                trailingText: _checkingUpdate
+                    ? 'Đang kiểm tra...'
+                    : (_versionLabel == null
+                          ? null
+                          : AppUpdateService.displayVersion(_versionLabel!)),
+                onTap: _checkForUpdate,
               ),
             ),
             // Keep reference to primaryText so unused warning never triggers

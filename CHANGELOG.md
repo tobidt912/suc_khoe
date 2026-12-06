@@ -2,6 +2,12 @@
 
 Ghi lại các thay đổi đáng chú ý của project. Định dạng theo [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- Tự kiểm tra bản cập nhật qua GitHub Releases (`package_info_plus`, `url_launcher`): kiểm tra ngầm khi mở app (tối đa 1 lần / 6 giờ) và nút "Kiểm tra cập nhật" trong Cài đặt. Hộp thoại có "Cập nhật ngay" để mở link APK, và "Bỏ qua bản này".
+- Khai báo rõ quyền `INTERNET` cho bản release và `<queries>` mở link `https` (Android 11+).
+
 ## [1.1.0] - 2026-12-06
 
 ### Added

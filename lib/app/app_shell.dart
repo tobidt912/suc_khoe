@@ -12,6 +12,8 @@ import '../features/records/domain/record_cubit.dart';
 import '../features/records/presentation/dashboard_screen.dart';
 import '../features/records/presentation/history_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
+import '../shared/widgets/update_available_dialog.dart';
+import 'app_dependencies.dart';
 import 'theme/app_theme.dart';
 
 class AppShell extends StatefulWidget {
@@ -47,6 +49,24 @@ class _AppShellState extends State<AppShell> {
     // và nạp thử thách/huy chương của tài khoản đang đăng nhập.
     context.read<StepTrackingProvider>().start();
     context.read<GamificationCubit>().load();
+    // Kiểm tra bản mới trên GitHub Releases sau khung hình đầu (không chặn khởi động,
+    // tối đa 1 lần / 6 giờ, im lặng khi offline).
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _checkForUpdateSilently(),
+    );
+  }
+
+  Future<void> _checkForUpdateSilently() async {
+    if (!mounted) return;
+    final updates = context.read<AppDependencies>().updates;
+    final result = await updates.checkSilentlyIfDue();
+    if (result == null || !result.hasUpdate || !mounted) return;
+    await showUpdateAvailableDialog(
+      context,
+      result: result,
+      service: updates,
+      allowSkip: true,
+    );
   }
 
   static const _titles = [

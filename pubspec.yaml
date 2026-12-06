@@ -53,6 +53,8 @@ dependencies:
   provider: ^6.1.5+1
   geolocator: ^14.1.2
   file_picker: ^13.4.1
+  package_info_plus: ^10.2.2
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

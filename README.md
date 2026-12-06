@@ -128,7 +128,7 @@ Trên emulator thường không có cảm biến đếm bước. Khi đó app s�
 
 ```bash
 flutter analyze
-flutter test              # 110 test
+flutter test              # 124 test
 flutter build apk --release
 ```
 
@@ -137,6 +137,19 @@ File APK nằm ở `build/app/outputs/flutter-apk/`. Lệnh `--release` hiện v
 Trên GitHub, workflow `.github/workflows/ci.yml` chạy `flutter analyze` và `flutter test` mỗi lần push hoặc mở pull request vào `main`. Bước analyze bỏ qua `lib/main.dart` vì repo không có `firebase_options.dart`.
 
 Lịch sử thay đổi xem ở [CHANGELOG.md](CHANGELOG.md). Mã nguồn phát hành theo giấy phép [MIT](LICENSE).
+
+### Phát hành bản cập nhật
+
+App tự kiểm tra bản mới qua GitHub Releases của repo này: khi mở app (tối đa 1 lần mỗi 6 giờ, bỏ qua khi không có mạng) và khi bấm **Cài đặt → Kiểm tra cập nhật**. Nếu tag mới hơn phiên bản đang cài, app hiện hộp thoại; bấm **Cập nhật ngay** sẽ mở link tải file APK.
+
+Các bước phát hành một bản mới:
+
+1. Tăng `version` trong `pubspec.yaml`, ví dụ `1.1.0+2` → `1.2.0+3` (số sau dấu `+` phải tăng để Android chịu cài đè). Ghi thay đổi vào `CHANGELOG.md`.
+2. Build: `flutter build apk --release`.
+3. Trên GitHub, tạo Release với tag `v1.2.0` (khớp phần trước dấu `+`), đính kèm file `build/app/outputs/flutter-apk/app-release.apk`, phần mô tả ghi những gì đã đổi. Không đánh dấu draft hay pre-release, vì app bỏ qua hai loại này.
+4. Điện thoại đã cài bản cũ sẽ tự thấy thông báo ở lần mở app kế tiếp.
+
+Lưu ý: muốn cài đè mà không mất dữ liệu thì mọi bản APK phải được ký bằng **cùng một khóa**. Hiện bản release đang ký bằng debug key của máy build, mà debug key mỗi máy mỗi khác. Vì vậy nên tạo keystore riêng trước lần phát hành đầu tiên và luôn build từ khóa đó.
 
 ---
 
@@ -246,7 +259,7 @@ Emulators usually have no step sensor. In that case the app says so and can esti
 
 ```bash
 flutter analyze
-flutter test              # 110 tests
+flutter test              # 124 tests
 flutter build apk --release
 ```
 
@@ -255,3 +268,16 @@ The APK is written to `build/app/outputs/flutter-apk/`. The `--release` build is
 On GitHub, `.github/workflows/ci.yml` runs `flutter analyze` and `flutter test` on every push or pull request to `main`. The analyze step skips `lib/main.dart` because the repo does not contain `firebase_options.dart`.
 
 See [CHANGELOG.md](CHANGELOG.md) for the change history (written in Vietnamese). The code is released under the [MIT License](LICENSE).
+
+### Publishing an update
+
+The app checks this repo's GitHub Releases for a newer version: when the app opens (at most once every 6 hours, skipped when offline) and when you tap **Settings → Check for updates** (labelled "Kiểm tra cập nhật" in the app). If the latest tag is newer than the installed version, a dialog appears; **Update now** opens the APK download link.
+
+To publish a new version:
+
+1. Bump `version` in `pubspec.yaml`, e.g. `1.1.0+2` → `1.2.0+3` (the number after `+` must go up so Android accepts the update). Add the changes to `CHANGELOG.md`.
+2. Build: `flutter build apk --release`.
+3. On GitHub, create a Release tagged `v1.2.0` (matching the part before `+`), attach `build/app/outputs/flutter-apk/app-release.apk`, and describe the changes in the release notes. Do not mark it as a draft or pre-release; the app ignores those.
+4. Phones running an older version will see the update prompt the next time the app opens.
+
+Note: to install an update over the old app without losing data, every APK must be signed with **the same key**. Release builds are currently signed with the build machine's debug key, which differs from machine to machine. Set up your own keystore before the first public release and always build with it.

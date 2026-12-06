@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Bản release cần khai báo rõ: đồng bộ Firestore và kiểm tra cập nhật qua GitHub Releases. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Định vị GPS chỉ dùng khi app đang mở (foreground) để đo quãng đường & lọc đi xe.
          KHÔNG xin ACCESS_BACKGROUND_LOCATION / FOREGROUND_SERVICE_LOCATION. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -51,6 +53,11 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- url_launcher (Android 11+): mở trang tải bản cập nhật trên GitHub bằng trình duyệt. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
         </intent>
     </queries>
 </manifest>

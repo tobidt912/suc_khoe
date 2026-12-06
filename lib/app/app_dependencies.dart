@@ -2,6 +2,7 @@ import 'package:hive/hive.dart';
 
 import '../core/hive/hive_init.dart';
 import '../core/sync/sync_service.dart';
+import '../core/update/app_update_service.dart';
 import '../core/utils/user_prefs.dart';
 import '../features/activity/data/daily_activity.dart';
 import '../features/activity/data/meal_log.dart';
@@ -38,6 +39,7 @@ class AppDependencies {
     required this.mealsBox,
     required this.foodSuggestions,
     required this.gamification,
+    required this.updates,
   });
 
   final Box<dynamic> metaBox;
@@ -61,6 +63,9 @@ class AppDependencies {
 
   /// Lưu thử thách & huy chương (JSON trong box `meta`, khóa `gam_*_<uid>`).
   final GamificationService gamification;
+
+  /// Kiểm tra bản cập nhật qua GitHub Releases.
+  final AppUpdateService updates;
 
   /// Gọi sau khi Hive đã init và Firebase đã thử khởi tạo.
   factory AppDependencies.create({required bool firebaseConfigured}) {
@@ -135,6 +140,7 @@ class AppDependencies {
         thresholds: thresholds,
       ),
       gamification: GamificationService(metaBox: meta),
+      updates: AppUpdateService(metaBox: meta),
     );
   }
 }
