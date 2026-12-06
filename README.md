@@ -1,6 +1,19 @@
 # Sức Khỏe Tại Nhà
 
+[![Flutter](https://img.shields.io/badge/Flutter-3.47-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
+[![Dart](https://img.shields.io/badge/Dart-3.13-0175C2?logo=dart&logoColor=white)](https://dart.dev)
+[![Platform: Android](https://img.shields.io/badge/platform-Android-3DDC84?logo=android&logoColor=white)](#)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 [Tiếng Việt](#tiếng-việt) · [English](#english)
+
+| Tổng quan / Dashboard | Vận động + GPS / Activity + GPS | Gợi ý món ăn / Meal suggestions |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/dashboard_light.png" width="210" alt="Dashboard (light mode)"> | <img src="docs/screenshots/activity_gps.png" width="210" alt="Activity screen with GPS"> | <img src="docs/screenshots/meal_suggestions.png" width="210" alt="Meal suggestions"> |
+| **Thử thách / Challenges** | **Huy chương / Medals** | **Nhập dữ liệu / Data import** |
+| <img src="docs/screenshots/challenges.png" width="210" alt="Challenges"> | <img src="docs/screenshots/achievements.png" width="210" alt="Achievements and medals"> | <img src="docs/screenshots/import_preview.png" width="210" alt="Import preview dialog"> |
+
+Ảnh chụp trên Android emulator với dữ liệu thử. / Screenshots taken on an Android emulator with test data.
 
 ---
 
@@ -35,6 +48,24 @@ Các con số app đưa ra (calo, quãng đường, đề xuất, cảnh báo) c
 - Đám mây: `firebase_core`, `firebase_auth`, `cloud_firestore`, có luật bảo mật trong `firestore.rules`
 - Cảm biến và vị trí: `pedometer`, `geolocator`, `permission_handler`
 - Khác: `google_mlkit_text_recognition`, `image_picker`, `image`, `fl_chart`, `file_picker`, `share_plus`, `intl`, `uuid`, `font_awesome_flutter`
+
+### Luồng dữ liệu
+
+Cảm biến chỉ được đọc ở một chỗ là `StepTrackingProvider`. Provider ghi số liệu hôm nay vào Hive khoảng 10 giây một lần, rồi báo cho các Cubit. Hive là nguồn dữ liệu chính; `SyncService` đẩy và kéo dữ liệu với Firestore khi có mạng và đã đăng nhập.
+
+```mermaid
+flowchart LR
+  P["Pedometer"] --> F["StepFusionEngine"]
+  G["Geolocator (GPS)"] --> N["GpsNoiseFilter"] --> F
+  F --> STP["StepTrackingProvider"]
+  STP --> UI["Giao diện realtime"]
+  STP -- "onPersisted" --> C["Cubit: Record, Activity, Alert, Recommendation, Gamification"]
+  C --> UI
+  STP --> H[("Hive - offline-first")]
+  C <--> H
+  H <--> S["SyncService"]
+  S <--> FS[("Cloud Firestore")]
+```
 
 ### Cấu trúc thư mục
 
@@ -98,6 +129,10 @@ flutter build apk --release
 
 File APK nằm ở `build/app/outputs/flutter-apk/`. Lệnh `--release` hiện vẫn ký bằng debug key. Muốn phát hành thật thì cần tạo keystore riêng; file `*.jks`, `*.keystore` và `android/key.properties` đã được gitignore.
 
+Trên GitHub, workflow `.github/workflows/ci.yml` chạy `flutter analyze` và `flutter test` mỗi lần push hoặc mở pull request vào `main`. Bước analyze bỏ qua `lib/main.dart` vì repo không có `firebase_options.dart`.
+
+Lịch sử thay đổi xem ở [CHANGELOG.md](CHANGELOG.md). Mã nguồn phát hành theo giấy phép [MIT](LICENSE).
+
 ---
 
 ## English
@@ -131,6 +166,24 @@ The app UI is in Vietnamese. All numbers it shows (calories, distance, suggestio
 - Cloud: `firebase_core`, `firebase_auth`, `cloud_firestore`, with security rules in `firestore.rules`
 - Sensors and location: `pedometer`, `geolocator`, `permission_handler`
 - Other: `google_mlkit_text_recognition`, `image_picker`, `image`, `fl_chart`, `file_picker`, `share_plus`, `intl`, `uuid`, `font_awesome_flutter`
+
+### Data flow
+
+Sensors are read in one place only, `StepTrackingProvider`. The provider writes today's numbers to Hive roughly every 10 seconds and then notifies the Cubits. Hive is the main data source; `SyncService` pushes and pulls data with Firestore when the user is online and signed in.
+
+```mermaid
+flowchart LR
+  P["Pedometer"] --> F["StepFusionEngine"]
+  G["Geolocator (GPS)"] --> N["GpsNoiseFilter"] --> F
+  F --> STP["StepTrackingProvider"]
+  STP --> UI["Real-time UI"]
+  STP -- "onPersisted" --> C["Cubits: Record, Activity, Alert, Recommendation, Gamification"]
+  C --> UI
+  STP --> H[("Hive - offline-first")]
+  C <--> H
+  H <--> S["SyncService"]
+  S <--> FS[("Cloud Firestore")]
+```
 
 ### Project structure
 
@@ -193,3 +246,7 @@ flutter build apk --release
 ```
 
 The APK is written to `build/app/outputs/flutter-apk/`. The `--release` build is still signed with the debug key. For a real release you need your own keystore; `*.jks`, `*.keystore` and `android/key.properties` are already gitignored.
+
+On GitHub, `.github/workflows/ci.yml` runs `flutter analyze` and `flutter test` on every push or pull request to `main`. The analyze step skips `lib/main.dart` because the repo does not contain `firebase_options.dart`.
+
+See [CHANGELOG.md](CHANGELOG.md) for the change history (written in Vietnamese). The code is released under the [MIT License](LICENSE).
