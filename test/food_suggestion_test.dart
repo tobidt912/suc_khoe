@@ -581,7 +581,7 @@ void main() {
           await tester.tap(find.text('+ Ghi bữa này').first);
           await tester.pump();
           expect(callbackInvoked, isTrue);
-          expect(find.text('✓ Đã ghi'), findsOneWidget);
+          expect(find.text('Đã ghi'), findsOneWidget);
 
           // Chờ timer 1.5s hoàn tất sạch
           await tester.pump(const Duration(seconds: 2));

@@ -332,7 +332,7 @@ class _MealSuggestionTileState extends State<MealSuggestionTile> {
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        _justLogged ? '✓ Đã ghi' : '+ Ghi bữa này',
+                        _justLogged ? 'Đã ghi' : '+ Ghi bữa này',
                         style: TextStyle(
                           fontSize: 14.5,
                           fontWeight: FontWeight.w800,
