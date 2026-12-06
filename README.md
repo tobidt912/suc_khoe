@@ -1,5 +1,10 @@
+<p align="center">
+  <img src="docs/social_preview.png" alt="Sức Khỏe Tại Nhà" width="100%">
+</p>
+
 # Sức Khỏe Tại Nhà
 
+[![CI](https://github.com/tobidt912/suc_khoe/actions/workflows/ci.yml/badge.svg)](https://github.com/tobidt912/suc_khoe/actions/workflows/ci.yml)
 [![Flutter](https://img.shields.io/badge/Flutter-3.47-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.13-0175C2?logo=dart&logoColor=white)](https://dart.dev)
 [![Platform: Android](https://img.shields.io/badge/platform-Android-3DDC84?logo=android&logoColor=white)](#)
