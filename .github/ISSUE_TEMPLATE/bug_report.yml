@@ -1,0 +1,75 @@
+name: Báo lỗi / Bug report
+description: App chạy sai, bị crash hoặc hiển thị không đúng. / Something is broken, crashes or looks wrong.
+title: "[Lỗi] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Cảm ơn bạn đã báo lỗi. Điền càng cụ thể thì sửa càng nhanh.
+        Đừng dán email, mật khẩu, nội dung `firebase_options.dart` / `google-services.json` hay dữ liệu sức khỏe thật vào đây.
+
+        Thanks for reporting. Please do not paste emails, passwords, Firebase config or real health data here.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Phân hệ / Area
+      options:
+        - Bước chân & GPS
+        - Quét OCR
+        - Chỉ số & Biểu đồ
+        - Ăn uống & Gợi ý món
+        - Thử thách & Huy chương
+        - Nhập-Xuất & Đồng bộ
+        - Khác / Other
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Thiết bị và phiên bản Android / Device and Android version
+      placeholder: "VD: Samsung A54, Android 14 / emulator API 35"
+    validations:
+      required: true
+
+  - type: input
+    id: app_version
+    attributes:
+      label: Phiên bản app / App version
+      description: Xem ở Cài đặt → Kiểm tra cập nhật, hoặc ghi commit nếu tự build. / See Settings → Check for updates, or the commit you built from.
+      placeholder: "VD: v1.1.0 hoặc commit a03f9df"
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Mô tả lỗi và các bước tái hiện / What happened and how to reproduce
+      placeholder: |
+        1. Mở tab Vận động
+        2. Bật GPS
+        3. Đi bộ khoảng 1 phút rồi đứng lại
+        4. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Kết quả mong đợi / Expected result
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Kết quả thực tế / Actual result
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Ảnh chụp hoặc log / Screenshots or logs
+      description: Kéo thả ảnh vào đây. Log `flutter run` hoặc `adb logcat` thì dán vào ô bên dưới. / Drag images here, paste logs below.
+      render: shell
