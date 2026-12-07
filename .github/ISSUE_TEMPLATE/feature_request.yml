@@ -1,0 +1,52 @@
+name: Đề xuất tính năng / Feature request
+description: Ý tưởng mới, cải tiến, hoặc một task cần làm. / A new idea, an improvement, or a task to do.
+title: "[Đề xuất] "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Phân hệ / Area
+      options:
+        - Bước chân & GPS
+        - Quét OCR
+        - Chỉ số & Biểu đồ
+        - Ăn uống & Gợi ý món
+        - Thử thách & Huy chương
+        - Nhập-Xuất & Đồng bộ
+        - Khác / Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Vấn đề hoặc mục tiêu / Problem or goal
+      description: Đang gặp khó gì, hoặc muốn đạt được gì? / What is missing or what do you want to achieve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Giải pháp đề xuất / Proposed solution
+      description: Mô tả cách làm bạn nghĩ tới, có thể kèm phác thảo giao diện. / How you would do it; sketches welcome.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Tiêu chí hoàn thành / Acceptance criteria
+      description: Khi nào thì coi là xong? / How do we know it is done?
+      placeholder: |
+        - [ ] ...
+        - [ ] Có test cho phần logic mới
+        - [ ] Đã xem trên cả Light và Dark Mode (nếu có giao diện)
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Ghi chú thêm / Additional notes
