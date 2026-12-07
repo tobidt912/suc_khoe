@@ -2,7 +2,7 @@
   <img src="docs/social_preview.png" alt="Sức Khỏe Tại Nhà" width="100%">
 </p>
 
-# Sức Khỏe Tại nhà
+# Sức Khỏe Tại Nhà
 
 [![CI](https://github.com/tobidt912/suc_khoe/actions/workflows/ci.yml/badge.svg)](https://github.com/tobidt912/suc_khoe/actions/workflows/ci.yml)
 [![Flutter](https://img.shields.io/badge/Flutter-3.47-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
