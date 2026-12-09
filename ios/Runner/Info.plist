@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Suc Khoe</string>
+	<string>Sức Khỏe Tại Nhà</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -24,12 +24,18 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Ứng dụng dùng camera để chụp màn hình máy đo huyết áp hoặc cân nhằm tự động đọc chỉ số.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Ứng dụng dùng vị trí khi đang mở để đo quãng đường đi bộ chính xác hơn và bỏ qua bước chân khi bạn đi xe.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Ứng dụng dùng cảm biến chuyển động để đếm bước chân và phút vận động mỗi ngày.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Ứng dụng dùng thư viện ảnh để chọn ảnh chụp máy đo huyết áp hoặc cân khi nhập chỉ số.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

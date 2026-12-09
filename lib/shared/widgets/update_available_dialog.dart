@@ -1,8 +1,13 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/theme/app_theme.dart';
 import '../../core/update/app_update_service.dart';
+
+bool _defaultIsIos() => !kIsWeb && Platform.isIOS;
 
 /// Kết quả người dùng chọn trong hộp thoại cập nhật.
 enum UpdateDialogAction { later, skip, update }
@@ -20,10 +25,12 @@ Future<UpdateDialogAction?> showUpdateAvailableDialog(
   required AppUpdateCheckResult result,
   required AppUpdateService service,
   bool allowSkip = false,
+  bool? isIos,
   UpdateUrlOpener? openUrl,
 }) async {
   final latest = result.latest;
   if (latest == null) return null;
+  final ios = isIos ?? _defaultIsIos();
   final messenger = ScaffoldMessenger.maybeOf(context);
   final action = await showDialog<UpdateDialogAction>(
     context: context,
@@ -31,6 +38,7 @@ Future<UpdateDialogAction?> showUpdateAvailableDialog(
       currentVersion: result.currentVersion,
       latest: latest,
       allowSkip: allowSkip,
+      isIos: ios,
     ),
   );
   switch (action) {
@@ -39,7 +47,9 @@ Future<UpdateDialogAction?> showUpdateAvailableDialog(
     case UpdateDialogAction.update:
       var ok = false;
       try {
-        ok = await (openUrl ?? _defaultOpen)(Uri.parse(latest.downloadUrl));
+        ok = await (openUrl ?? _defaultOpen)(
+          Uri.parse(latest.preferredDownloadUrl(isIos: ios)),
+        );
       } catch (_) {
         ok = false;
       }
@@ -65,11 +75,13 @@ class UpdateAvailableDialog extends StatelessWidget {
     required this.currentVersion,
     required this.latest,
     this.allowSkip = false,
+    this.isIos,
   });
 
   final String currentVersion;
   final AppReleaseInfo latest;
   final bool allowSkip;
+  final bool? isIos;
 
   static const String defaultNotes =
       'Bản cập nhật sửa lỗi và cải thiện độ ổn định. Dữ liệu của bạn được giữ nguyên khi cài đè.';
@@ -88,7 +100,10 @@ class UpdateAvailableDialog extends StatelessWidget {
     final primaryText = AppTheme.primaryTextColor(context);
     final secondaryText = AppTheme.secondaryTextColor(context);
     final notes = latest.notes.isEmpty ? defaultNotes : latest.notes;
-    final size = latest.apkSizeBytes;
+    final ios = isIos ?? _defaultIsIos();
+    final packageLabel = ios ? 'IPA' : 'APK';
+    final packageUrl = latest.downloadUrlFor(isIos: ios);
+    final size = latest.sizeBytesFor(isIos: ios);
 
     return AlertDialog(
       backgroundColor: AppTheme.cardBg(context),
@@ -156,7 +171,7 @@ class UpdateAvailableDialog extends StatelessWidget {
                 ),
                 if (size != null && size > 0)
                   Text(
-                    'APK · ${formatBytes(size)}',
+                    '$packageLabel · ${formatBytes(size)}',
                     style: TextStyle(fontSize: 14, color: secondaryText),
                   ),
               ],
@@ -191,10 +206,16 @@ class UpdateAvailableDialog extends StatelessWidget {
                 ),
               ),
             ),
-            if (latest.apkDownloadUrl == null) ...[
+            if (packageUrl == null) ...[
               const SizedBox(height: 10),
               Text(
-                'Bản này chưa đính kèm file APK, app sẽ mở trang phát hành trên GitHub.',
+                'Bản này chưa đính kèm file $packageLabel, app sẽ mở trang phát hành trên GitHub.',
+                style: TextStyle(fontSize: 13, color: secondaryText),
+              ),
+            ] else if (ios) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Tải file IPA rồi cài lại qua Sideloadly / SideStore để cập nhật.',
                 style: TextStyle(fontSize: 13, color: secondaryText),
               ),
             ],

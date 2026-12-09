@@ -97,7 +97,38 @@ void main() {
         releaseJson(assets: [asset('notes.zip')]),
       )!;
       expect(r.apkDownloadUrl, isNull);
+      expect(r.ipaDownloadUrl, isNull);
       expect(r.downloadUrl, r.htmlUrl);
+      expect(r.preferredDownloadUrl(isIos: true), r.htmlUrl);
+    });
+
+    test('ưu tiên suc_khoe-ios-unsigned.ipa, rồi tên có ios, rồi bất kỳ .ipa', () {
+      final a = AppReleaseInfo.fromGitHubJson(
+        releaseJson(
+          assets: [
+            asset('app-release.apk', size: 52428800),
+            asset('Runner-ios.ipa', size: 30000000),
+            asset('suc_khoe-ios-unsigned.ipa', size: 41943040),
+          ],
+        ),
+      )!;
+      expect(a.ipaDownloadUrl, endsWith('/suc_khoe-ios-unsigned.ipa'));
+      expect(a.ipaSizeBytes, 41943040);
+      expect(
+        a.preferredDownloadUrl(isIos: true),
+        endsWith('/suc_khoe-ios-unsigned.ipa'),
+      );
+      expect(
+        a.preferredDownloadUrl(isIos: false),
+        endsWith('/app-release.apk'),
+      );
+
+      final b = AppReleaseInfo.fromGitHubJson(
+        releaseJson(
+          assets: [asset('demo.ipa'), asset('suc_khoe_ios.IPA')],
+        ),
+      )!;
+      expect(b.ipaDownloadUrl, endsWith('/suc_khoe_ios.IPA'));
     });
 
     test('bỏ qua bản nháp / bản thử nghiệm / thiếu tag', () {
@@ -244,6 +275,8 @@ void main() {
       htmlUrl: 'https://github.com/tobidt912/suc_khoe/releases/tag/v1.2.0',
       apkDownloadUrl: 'https://github.com/tobidt912/suc_khoe/releases/download/v1.2.0/app-release.apk',
       apkSizeBytes: 52428800,
+      ipaDownloadUrl: 'https://github.com/tobidt912/suc_khoe/releases/download/v1.2.0/suc_khoe-ios-unsigned.ipa',
+      ipaSizeBytes: 41943040,
     );
     const result = AppUpdateCheckResult(
       currentVersion: '1.1.0+2',
@@ -276,6 +309,7 @@ void main() {
       required ThemeData theme,
       required AppUpdateService service,
       required bool allowSkip,
+      bool? isIos,
       required List<Uri> opened,
       List<UpdateDialogAction?>? actions,
     }) async {
@@ -295,6 +329,7 @@ void main() {
                       result: result,
                       service: service,
                       allowSkip: allowSkip,
+                      isIos: isIos,
                       openUrl: (uri) async {
                         opened.add(uri);
                         return true;
@@ -363,6 +398,26 @@ void main() {
       await tester.pump();
       expect(service.skippedTag, 'v1.2.0');
       expect(opened, isEmpty);
+    });
+
+    testWidgets('iOS: hiển thị dung lượng IPA và mở link IPA', (tester) async {
+      final opened = <Uri>[];
+      final service = AppUpdateService(metaBox: meta);
+      await pumpHost(
+        tester,
+        theme: AppTheme.lightTheme,
+        service: service,
+        allowSkip: false,
+        isIos: true,
+        opened: opened,
+      );
+      expect(find.text('IPA · 40.0 MB'), findsOneWidget);
+      expect(find.textContaining('Sideloadly'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('Cập nhật ngay'));
+      await tester.pumpAndSettle();
+      expect(opened.single.toString(), release.ipaDownloadUrl);
     });
   });
 }

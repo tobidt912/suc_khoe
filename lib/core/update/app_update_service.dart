@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:hive/hive.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -26,6 +27,8 @@ class AppReleaseInfo {
     required this.htmlUrl,
     this.apkDownloadUrl,
     this.apkSizeBytes,
+    this.ipaDownloadUrl,
+    this.ipaSizeBytes,
     this.publishedAt,
   });
 
@@ -37,14 +40,28 @@ class AppReleaseInfo {
   final String name;
   final String notes;
 
-  /// Trang release trên GitHub (dùng khi release không đính kèm file `.apk`).
+  /// Trang release trên GitHub (dùng khi release không đính kèm gói cài đặt phù hợp).
   final String htmlUrl;
   final String? apkDownloadUrl;
   final int? apkSizeBytes;
+  final String? ipaDownloadUrl;
+  final int? ipaSizeBytes;
   final DateTime? publishedAt;
 
+  static bool get _isIosPlatform => !kIsWeb && Platform.isIOS;
+
+  String? downloadUrlFor({required bool isIos}) =>
+      isIos ? ipaDownloadUrl : apkDownloadUrl;
+
+  int? sizeBytesFor({required bool isIos}) =>
+      isIos ? ipaSizeBytes : apkSizeBytes;
+
+  /// Link mở khi bấm "Cập nhật ngay" cho nền tảng chỉ định (mặc định theo máy hiện tại).
+  String preferredDownloadUrl({bool? isIos}) =>
+      downloadUrlFor(isIos: isIos ?? _isIosPlatform) ?? htmlUrl;
+
   /// Link mở khi bấm "Cập nhật ngay".
-  String get downloadUrl => apkDownloadUrl ?? htmlUrl;
+  String get downloadUrl => preferredDownloadUrl();
 
   /// Đọc JSON của `GET /repos/{owner}/{repo}/releases/latest`.
   /// Trả về null nếu là bản nháp / bản thử nghiệm hoặc thiếu tag.
@@ -53,7 +70,8 @@ class AppReleaseInfo {
     final tag = (json['tag_name'] as String?)?.trim() ?? '';
     if (tag.isEmpty) return null;
     final htmlUrl = (json['html_url'] as String?)?.trim() ?? '';
-    final asset = pickApkAsset(json['assets']);
+    final apkAsset = pickApkAsset(json['assets']);
+    final ipaAsset = pickIpaAsset(json['assets']);
     final rawName = (json['name'] as String?)?.trim() ?? '';
     return AppReleaseInfo(
       tagName: tag,
@@ -61,8 +79,10 @@ class AppReleaseInfo {
       name: rawName.isEmpty ? tag : rawName,
       notes: ((json['body'] as String?) ?? '').trim(),
       htmlUrl: htmlUrl,
-      apkDownloadUrl: asset?.$1,
-      apkSizeBytes: asset?.$2,
+      apkDownloadUrl: apkAsset?.$1,
+      apkSizeBytes: apkAsset?.$2,
+      ipaDownloadUrl: ipaAsset?.$1,
+      ipaSizeBytes: ipaAsset?.$2,
       publishedAt: DateTime.tryParse((json['published_at'] as String?) ?? ''),
     );
   }
@@ -91,6 +111,36 @@ class AppReleaseInfo {
         find((n) => n == 'app-release.apk') ??
         find((n) => n.contains('arm64')) ??
         apks.first;
+    return (
+      chosen['browser_download_url'] as String,
+      (chosen['size'] as num?)?.toInt(),
+    );
+  }
+
+  /// Chọn file `.ipa` cho iOS: ưu tiên `suc_khoe-ios-unsigned.ipa`, rồi tên có `ios`,
+  /// sau đó bất kỳ `.ipa` nào. Trả về (url, size) hoặc null nếu không có.
+  static (String, int?)? pickIpaAsset(Object? assets) {
+    if (assets is! List) return null;
+    final ipas = <Map<String, dynamic>>[];
+    for (final a in assets) {
+      if (a is! Map) continue;
+      final m = Map<String, dynamic>.from(a);
+      final name = (m['name'] as String?)?.toLowerCase() ?? '';
+      final url = m['browser_download_url'] as String?;
+      if (name.endsWith('.ipa') && url != null && url.isNotEmpty) ipas.add(m);
+    }
+    if (ipas.isEmpty) return null;
+    Map<String, dynamic>? find(bool Function(String name) test) {
+      for (final m in ipas) {
+        if (test((m['name'] as String).toLowerCase())) return m;
+      }
+      return null;
+    }
+
+    final chosen =
+        find((n) => n == 'suc_khoe-ios-unsigned.ipa') ??
+        find((n) => n.contains('ios')) ??
+        ipas.first;
     return (
       chosen['browser_download_url'] as String,
       (chosen['size'] as num?)?.toInt(),

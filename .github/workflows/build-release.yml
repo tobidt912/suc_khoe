@@ -1,0 +1,266 @@
+name: Build Release (APK + IPA)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Nền tảng cần build'
+        type: choice
+        default: 'all'
+        options:
+          - all
+          - ios
+          - android
+      allow_ios_without_firebase:
+        description: 'Cho phép build iOS chạy Local/Offline nếu chưa nạp Firebase Secrets'
+        type: boolean
+        default: false
+
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-android:
+    name: Build Android APK
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'android'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.7
+          cache: true
+
+      - name: Restore Firebase config from GitHub Secrets
+        env:
+          FIREBASE_OPTIONS_DART_B64: ${{ secrets.FIREBASE_OPTIONS_DART_B64 }}
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          python3 - <<'PY'
+          import base64, os, sys
+          from pathlib import Path
+
+          required = [
+              ("FIREBASE_OPTIONS_DART_B64", "lib/firebase_options.dart"),
+              ("GOOGLE_SERVICES_JSON_B64", "android/app/google-services.json"),
+          ]
+          missing = [name for name, _ in required if not os.environ.get(name, "").strip()]
+          if missing:
+              print(
+                  "::error::Thiếu GitHub Repository Secrets cho Android: "
+                  + ", ".join(missing)
+                  + ". Hãy nạp ở Settings -> Secrets and variables -> Actions.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          for env_name, dest in required:
+              raw = "".join(os.environ[env_name].split())
+              data = base64.b64decode(raw)
+              out = Path(dest)
+              out.parent.mkdir(parents=True, exist_ok=True)
+              out.write_bytes(data)
+              print(f"Restored {dest} ({len(data)} bytes)")
+          PY
+
+      - name: Install packages
+        run: flutter pub get
+
+      - name: Build Android Release APK
+        run: flutter build apk --release
+
+      - name: Prepare APK output
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk dist/app-release.apk
+          ls -lh dist/app-release.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist/app-release.apk
+          retention-days: 30
+
+  build-ios:
+    name: Build iOS Unsigned IPA
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'ios'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.7
+          cache: true
+
+      - name: Restore Firebase config from GitHub Secrets
+        env:
+          FIREBASE_OPTIONS_DART_B64: ${{ secrets.FIREBASE_OPTIONS_DART_B64 }}
+          GOOGLE_SERVICE_INFO_PLIST_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_B64 }}
+          ALLOW_OFFLINE: ${{ inputs.allow_ios_without_firebase || false }}
+        run: |
+          python3 - <<'PY'
+          import base64, os, sys
+          from pathlib import Path
+
+          allow_offline = os.environ.get("ALLOW_OFFLINE", "").lower() == "true"
+          dart_b64 = "".join(os.environ.get("FIREBASE_OPTIONS_DART_B64", "").split())
+          plist_b64 = "".join(os.environ.get("GOOGLE_SERVICE_INFO_PLIST_B64", "").split())
+
+          dart_path = Path("lib/firebase_options.dart")
+          if dart_b64:
+              data = base64.b64decode(dart_b64)
+              dart_path.write_bytes(data)
+              print(f"Restored lib/firebase_options.dart ({len(data)} bytes)")
+              decoded_text = data.decode("utf-8", errors="ignore")
+              if "FirebaseOptions ios" not in decoded_text:
+                  print(
+                      "::warning::lib/firebase_options.dart chưa có cấu hình nền tảng iOS. "
+                      "Hãy chạy lại `flutterfire configure` chọn cả Android và iOS rồi cập nhật secret FIREBASE_OPTIONS_DART_B64."
+                  )
+          elif allow_offline:
+              print("::warning::Build iOS chế độ Local/Offline (không có Firebase Cloud Sync).")
+              dart_path.write_text(
+                  "import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;\n\n"
+                  "class DefaultFirebaseOptions {\n"
+                  "  static FirebaseOptions get currentPlatform =>\n"
+                  "      throw UnsupportedError('Firebase chưa được cấu hình cho bản build offline.');\n"
+                  "}\n",
+                  encoding="utf-8",
+              )
+          else:
+              print(
+                  "::error::Thiếu GitHub Secret FIREBASE_OPTIONS_DART_B64. "
+                  "Hãy nạp secret ở Settings -> Secrets and variables -> Actions "
+                  "(hoặc bật tùy chọn allow_ios_without_firebase khi chạy tay để build bản offline).",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          if plist_b64:
+              plist_data = base64.b64decode(plist_b64)
+              plist_path = Path("ios/Runner/GoogleService-Info.plist")
+              plist_path.write_bytes(plist_data)
+              print(f"Restored ios/Runner/GoogleService-Info.plist ({len(plist_data)} bytes)")
+          elif not allow_offline:
+              print(
+                  "::warning::Chưa có secret GOOGLE_SERVICE_INFO_PLIST_B64. "
+                  "Nên nạp thêm file ios/Runner/GoogleService-Info.plist để đồng bộ đầy đủ với Firebase iOS SDK."
+              )
+          PY
+
+      - name: Install packages
+        run: flutter pub get
+
+      - name: Configure iOS native dependencies (SwiftPM / CocoaPods)
+        run: |
+          set -e
+          if ! flutter build ios --release --no-codesign --config-only; then
+            if [ -f ios/Podfile ]; then
+              echo "Auto-generated ios/Podfile cần nâng deployment target lên 15.0..."
+            else
+              exit 1
+            fi
+          fi
+
+          if [ -f ios/Podfile ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          podfile = Path("ios/Podfile")
+          text = podfile.read_text(encoding="utf-8")
+          if re.search(r"^\s*#?\s*platform\s+:ios", text, flags=re.M):
+              text = re.sub(
+                  r"^\s*#?\s*platform\s+:ios.*$",
+                  "platform :ios, '15.0'",
+                  text,
+                  count=1,
+                  flags=re.M,
+              )
+          else:
+              text = "platform :ios, '15.0'\n" + text
+
+          marker = "config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'"
+          if marker not in text and "flutter_additional_ios_build_settings(target)" in text:
+              text = text.replace(
+                  "flutter_additional_ios_build_settings(target)",
+                  "flutter_additional_ios_build_settings(target)\n"
+                  "    target.build_configurations.each do |config|\n"
+                  "      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'\n"
+                  "      config.build_settings['EXCLUDED_ARCHS[sdk=*]'] = 'armv7'\n"
+                  "    end",
+                  1,
+              )
+          podfile.write_text(text, encoding="utf-8")
+          PY
+            (cd ios && pod install --repo-update)
+          fi
+
+      - name: Build iOS Release (No Codesign)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package Unsigned IPA
+        run: |
+          set -e
+          APP_PATH="build/ios/iphoneos/Runner.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "::error::Không tìm thấy Runner.app tại $APP_PATH"
+            exit 1
+          fi
+          if [ -f "ios/Runner/GoogleService-Info.plist" ] && [ ! -f "$APP_PATH/GoogleService-Info.plist" ]; then
+            cp "ios/Runner/GoogleService-Info.plist" "$APP_PATH/GoogleService-Info.plist"
+          fi
+          mkdir -p dist
+          OUT_IPA="$PWD/dist/suc_khoe-ios-unsigned.ipa"
+          rm -rf build/ios/iphoneos/Payload "$OUT_IPA"
+          mkdir -p build/ios/iphoneos/Payload
+          cp -R "$APP_PATH" build/ios/iphoneos/Payload/
+          (cd build/ios/iphoneos && zip -qr "$OUT_IPA" Payload)
+          ls -lh "$OUT_IPA"
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: dist/suc_khoe-ios-unsigned.ipa
+          retention-days: 30
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-android, build-ios]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK and IPA artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release-assets
+
+      - name: Attach APK and IPA to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true
