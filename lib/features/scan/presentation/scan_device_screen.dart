@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../app/app_dependencies.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/utils/validators.dart';
+import '../../../shared/widgets/home_nav_button.dart';
 import '../../records/data/health_record.dart';
 import '../../records/domain/record_cubit.dart';
 import '../data/device_ocr_service.dart';
@@ -156,7 +157,10 @@ class _ScanDeviceScreenState extends State<ScanDeviceScreen> {
     final error = _result == null ? null : _error;
     final isDark = AppTheme.isDark(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Quét thiết bị')),
+      appBar: AppBar(
+        title: const Text('Quét thiết bị'),
+        actions: const [HomeActionButton()],
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
@@ -245,9 +249,22 @@ class _ScanDeviceScreenState extends State<ScanDeviceScreen> {
               label: const Text('Chọn từ thư viện'),
             ),
             if (_busy)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  children: [
+                    const CircularProgressIndicator(),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Đang nhận diện số trên ảnh...',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.secondaryTextColor(context),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             if (_image != null) ...[
               const SizedBox(height: 16),
@@ -256,6 +273,7 @@ class _ScanDeviceScreenState extends State<ScanDeviceScreen> {
                 child: Image.file(
                   File(_image!.path),
                   height: 220,
+                  cacheWidth: 900,
                   fit: BoxFit.cover,
                 ),
               ),

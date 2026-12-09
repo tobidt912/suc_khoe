@@ -31,6 +31,9 @@ class _FakeSensors implements ActivitySensors {
   Future<bool> ensurePermission() async => true;
 
   @override
+  Future<InitialStepSnapshot?> queryInitialSteps() async => null;
+
+  @override
   Stream<int> rawSteps() => raw.stream;
 
   @override

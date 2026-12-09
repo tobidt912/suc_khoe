@@ -141,4 +141,17 @@ class ActivityCubit extends Cubit<ActivityState> {
       emit(const ActivityError('Không thể lưu bữa ăn'));
     }
   }
+
+  Future<void> deleteMeal(String id) async {
+    try {
+      await _meals.deleteMeal(id);
+      final today = await _steps.updateToday();
+      final meals = await _meals.getMealsByDate(DateTime.now());
+      _week = await _steps.getWeek();
+      emit(ActivityLoaded(today, _week, meals));
+      await onDataChanged?.call();
+    } catch (_) {
+      emit(const ActivityError('Không thể xóa bữa ăn'));
+    }
+  }
 }

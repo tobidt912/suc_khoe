@@ -4,6 +4,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../../../app/app_dependencies.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../shared/widgets/home_nav_button.dart';
 import '../../../shared/widgets/metric_card.dart';
 import '../../alerts/data/threshold.dart';
 import '../../alerts/data/threshold_service.dart';
@@ -38,7 +39,10 @@ class _ThresholdsScreenState extends State<ThresholdsScreen> {
     final deps = context.read<AppDependencies>();
     final thresholds = _thresholds;
     return Scaffold(
-      appBar: AppBar(title: const Text('Ngưỡng cảnh báo')),
+      appBar: AppBar(
+        title: const Text('Ngưỡng cảnh báo'),
+        actions: const [HomeActionButton()],
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),

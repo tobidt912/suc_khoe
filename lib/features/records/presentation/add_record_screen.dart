@@ -5,6 +5,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../core/utils/validators.dart';
+import '../../../shared/widgets/home_nav_button.dart';
 import '../../../shared/widgets/metric_card.dart';
 import '../../../shared/widgets/smooth_page_route.dart';
 import '../../scan/presentation/scan_device_screen.dart';
@@ -124,7 +125,10 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
     final secondaryText = AppTheme.secondaryTextColor(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Ghi chỉ số')),
+      appBar: AppBar(
+        title: const Text('Ghi chỉ số'),
+        actions: const [HomeActionButton()],
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),

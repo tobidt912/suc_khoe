@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 
 import '../../../core/utils/date_utils.dart';
@@ -45,7 +47,7 @@ class StepTrackingProvider extends ChangeNotifier with WidgetsBindingObserver {
     this.persistInterval = const Duration(seconds: 10),
     this.persistStepDelta = 25,
     this.strideSaveInterval = const Duration(seconds: 60),
-    this.walkingIdleTimeout = const Duration(seconds: 5),
+    Duration? walkingIdleTimeout,
     bool observeLifecycle = true,
   }) : _steps = steps,
        _prefs = prefs,
@@ -57,6 +59,11 @@ class StepTrackingProvider extends ChangeNotifier with WidgetsBindingObserver {
            PedometerActivitySensors(permission: steps.ensurePermission),
        _gps = gps ?? GpsTracker(),
        _clock = clock ?? DateTime.now,
+       walkingIdleTimeout =
+           walkingIdleTimeout ??
+           ((!kIsWeb && Platform.isIOS)
+               ? const Duration(seconds: 7)
+               : const Duration(seconds: 5)),
        _observeLifecycle = observeLifecycle;
 
   final StepService _steps;
@@ -323,6 +330,8 @@ class StepTrackingProvider extends ChangeNotifier with WidgetsBindingObserver {
         _checkDay(now);
         // Cảm biến bước bị ngắt khi app ở nền / lỗi tạm thời ⇒ thử nối lại.
         _restartSensorsIfNeeded();
+        // Đồng bộ lại bước đã đi trong lúc app chạy nền trên iOS (CoreMotion).
+        unawaited(_bootstrapInitialSteps());
         // Timer có thể không chạy khi app bị treo ở nền ⇒ tính lại trạng thái đứng yên ngay.
         _evaluateWalkingIdle(now);
         if (_prefs.gpsTrackingEnabled && !_gps.isRunning) {
@@ -505,17 +514,27 @@ class StepTrackingProvider extends ChangeNotifier with WidgetsBindingObserver {
       _scheduleNotify();
       return;
     }
+    // Trên iOS, đọc nhanh mốc CoreMotion + bước hôm nay trước khi nghe stream
+    // để không bỏ sót cụm bước đầu tiên và cập nhật tức thì bước đi khi app đóng.
+    await _bootstrapInitialSteps();
+    if (_disposed || !_started) return;
     try {
       _rawSub = _sensors.rawSteps().listen(
         _onRaw,
         onError: (Object _) => _onSensorError(),
         cancelOnError: true,
       );
-      // Không lỗi sau 3 giây ⇒ coi như cảm biến hoạt động (có máy chỉ báo khi có bước mới).
+      // Nghe ngay trạng thái đi bộ/đứng yên (CMPedometerEvent trên iOS báo 'walking'
+      // nhanh hơn nhiều so với luồng đếm bước); nếu máy không có cảm biến sẽ tự hủy ở _onSensorError.
+      _listenPedestrian();
+      // Không lỗi sau 2 giây ⇒ coi như cảm biến hoạt động & sẵn sàng ở trạng thái đứng yên.
       _sensorProbeTimer?.cancel();
-      _sensorProbeTimer = Timer(const Duration(seconds: 3), () {
+      _sensorProbeTimer = Timer(const Duration(seconds: 2), () {
         if (_rawSub != null && _sensorStatus == StepSensorStatus.initializing) {
           _sensorStatus = StepSensorStatus.active;
+          if (_walkingStatus == WalkingStatus.unknown) {
+            _walkingStatus = WalkingStatus.stopped;
+          }
           _scheduleNotify();
         }
       });
@@ -524,9 +543,49 @@ class StepTrackingProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _bootstrapInitialSteps() async {
+    if (_disposed || !_started) return;
+    InitialStepSnapshot? snap;
+    try {
+      snap = await _sensors.queryInitialSteps();
+    } catch (_) {
+      return;
+    }
+    if (snap == null || _disposed || !_started) return;
+    final now = _clock();
+    _checkDay(now);
+    final beforeSteps = _engine.steps;
+    final hadBaseline = _engine.lastRaw != null;
+    if (!hadBaseline) {
+      _engine.seedBaseline(snap.sinceBootSteps, now);
+    } else if (snap.sinceBootSteps > _engine.lastRaw!) {
+      _engine.onRawSteps(snap.sinceBootSteps, now);
+    }
+    final today = snap.todaySteps;
+    if (today != null && today > _engine.steps) {
+      _engine.loadStored(
+        steps: today,
+        distanceKm: ActivityMetrics.distanceKmFromSteps(today, _engine.strideM),
+        activeMinutes: ActivityMetrics.fallbackActiveMinutes(today),
+        keepHigherLive: true,
+      );
+    }
+    if (_sensorStatus == StepSensorStatus.initializing) {
+      _sensorStatus = StepSensorStatus.active;
+    }
+    if (_engine.steps != beforeSteps) {
+      _afterChange(now);
+    } else {
+      _scheduleNotify();
+    }
+  }
+
   void _onSensorError() {
     _rawSub?.cancel();
     _rawSub = null;
+    _pedSub?.cancel();
+    _pedSub = null;
+    _pedestrianListening = false;
     _sensorStatus = StepSensorStatus.unavailable;
     _engine.setSensorAvailable(false);
     _scheduleNotify();

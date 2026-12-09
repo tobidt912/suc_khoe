@@ -5,6 +5,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../../../shared/widgets/fade_slide_in.dart';
+import '../../../shared/widgets/home_nav_button.dart';
 import '../data/gamification_models.dart';
 import '../domain/gamification_cubit.dart';
 import '../domain/gamification_state.dart';
@@ -107,7 +108,10 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
   Widget build(BuildContext context) {
     final cubit = maybeReadGamificationCubit(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Thành tựu & Huy chương')),
+      appBar: AppBar(
+        title: const Text('Thành tựu & Huy chương'),
+        actions: const [HomeActionButton()],
+      ),
       body: cubit == null
           ? const EmptyState(
               icon: Icons.emoji_events_outlined,

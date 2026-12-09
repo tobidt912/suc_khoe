@@ -210,6 +210,18 @@ class StepFusionEngine {
     _sensorAvailable = available;
   }
 
+  /// Đặt mốc cảm biến phần cứng ban đầu (ví dụ đọc từ CoreMotion trước khi có bước đầu tiên)
+  /// để cụm bước đầu tiên sau khi mở app được cộng ngay lập tức thay vì bị dùng làm mốc.
+  void seedBaseline(int raw, DateTime t) {
+    if (raw < 0) return;
+    _sensorAvailable = true;
+    if (_lastRaw == null) {
+      _lastRaw = raw;
+      _lastRawAt = t;
+      _alreadyCounted = 0;
+    }
+  }
+
   void updateStride(
     double strideM, {
     double? referenceStrideM,

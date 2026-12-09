@@ -5,6 +5,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../../../shared/widgets/fade_slide_in.dart';
+import '../../../shared/widgets/home_nav_button.dart';
 import '../../../shared/widgets/smooth_page_route.dart';
 import '../data/gamification_models.dart';
 import '../domain/gamification_cubit.dart';
@@ -138,7 +139,8 @@ class _ChallengesScreenState extends State<ChallengesScreen> {
               );
             },
           ),
-          const SizedBox(width: 6),
+          const HomeActionButton(),
+          const SizedBox(width: 4),
         ],
       ),
       body: cubit == null

@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/common_widgets.dart';
+import '../../../shared/widgets/home_nav_button.dart';
 import '../domain/recommendation_cubit.dart';
 
 class RecommendationsScreen extends StatefulWidget {
@@ -51,7 +52,10 @@ class _RecommendationsScreenState extends State<RecommendationsScreen> {
     final secondaryText = AppTheme.secondaryTextColor(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Đề xuất sức khỏe')),
+      appBar: AppBar(
+        title: const Text('Đề xuất sức khỏe'),
+        actions: const [HomeActionButton()],
+      ),
       body: BlocBuilder<RecommendationCubit, RecommendationState>(
         builder: (context, state) {
           if (state is RecommendationLoading ||

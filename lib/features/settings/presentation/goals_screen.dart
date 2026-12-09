@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../app/app_dependencies.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../shared/widgets/home_nav_button.dart';
 
 /// Màn hình đặt mục tiêu hằng ngày: Bước chân, Phút vận động, Calo tiêu hao, Calo ăn vào.
 class GoalsScreen extends StatefulWidget {
@@ -81,7 +82,10 @@ class _GoalsScreenState extends State<GoalsScreen> {
     final textPrimary = AppTheme.primaryTextColor(context);
     final textSecondary = AppTheme.secondaryTextColor(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Mục tiêu')),
+      appBar: AppBar(
+        title: const Text('Mục tiêu'),
+        actions: const [HomeActionButton()],
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),

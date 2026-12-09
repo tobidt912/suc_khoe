@@ -6,6 +6,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../../../app/app_dependencies.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../shared/widgets/home_nav_button.dart';
 import '../../activity/tracking/step_tracking_provider.dart';
 import '../../auth/data/auth_service.dart';
 import '../../gamification/gamification.dart';
@@ -252,7 +253,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final textSecondary = AppTheme.secondaryTextColor(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Hồ sơ')),
+      appBar: AppBar(
+        title: const Text('Hồ sơ'),
+        actions: const [HomeActionButton()],
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),

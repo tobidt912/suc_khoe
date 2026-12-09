@@ -16,10 +16,15 @@ import 'package:suc_khoe/features/activity/tracking/step_tracking_provider.dart'
 import 'package:suc_khoe/features/auth/data/auth_service.dart';
 
 class FakeSensors implements ActivitySensors {
-  FakeSensors({this.supported = true, this.permission = true});
+  FakeSensors({
+    this.supported = true,
+    this.permission = true,
+    this.initialSnapshot,
+  });
 
   final bool supported;
   final bool permission;
+  final InitialStepSnapshot? initialSnapshot;
   final raw = StreamController<int>.broadcast();
   final pedestrian = StreamController<String>.broadcast();
 
@@ -28,6 +33,9 @@ class FakeSensors implements ActivitySensors {
 
   @override
   Future<bool> ensurePermission() async => permission;
+
+  @override
+  Future<InitialStepSnapshot?> queryInitialSteps() async => initialSnapshot;
 
   @override
   Stream<int> rawSteps() => raw.stream;
@@ -444,5 +452,45 @@ void main() {
       expect(p.walkingStatus, WalkingStatus.stopped);
       p.dispose();
     });
+
+    test(
+      'iOS bootstrap: đặt mốc từ CoreMotion + bước hôm nay -> cụm bước đầu tiên cộng ngay và chuyển "walking"',
+      () async {
+        final sensors = FakeSensors(
+          initialSnapshot: const InitialStepSnapshot(
+            sinceBootSteps: 5000,
+            todaySteps: 120,
+          ),
+        );
+        final p = makeIdle(sensors);
+        await p.start();
+        await settle();
+
+        expect(p.steps, 120);
+        expect(p.sensorStatus, StepSensorStatus.active);
+
+        // Cụm bước đầu tiên sau khi mở app KHÔNG bị nuốt làm mốc mà cộng thẳng +8 bước.
+        advance(const Duration(seconds: 3));
+        sensors.raw.add(5008);
+        await settle();
+        expect(p.steps, 128);
+        expect(p.walkingStatus, WalkingStatus.walking);
+        p.dispose();
+      },
+    );
+
+    test(
+      'pedestrianStatus lắng nghe ngay khi start (trước cả rawSteps) -> nhận "walking" tức thì',
+      () async {
+        final sensors = FakeSensors();
+        final p = makeIdle(sensors);
+        await p.start();
+
+        sensors.pedestrian.add('walking');
+        await settle();
+        expect(p.walkingStatus, WalkingStatus.walking);
+        p.dispose();
+      },
+    );
   });
 }

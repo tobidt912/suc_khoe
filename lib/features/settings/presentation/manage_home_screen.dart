@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../app/app_dependencies.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../shared/widgets/home_nav_button.dart';
 
 /// Màn hình bật/tắt từng mục trên màn hình chính (Manage items).
 class ManageHomeScreen extends StatefulWidget {
@@ -80,7 +81,10 @@ class _ManageHomeScreenState extends State<ManageHomeScreen> {
     final textSecondary = AppTheme.secondaryTextColor(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Tùy chỉnh màn chính')),
+      appBar: AppBar(
+        title: const Text('Tùy chỉnh màn chính'),
+        actions: const [HomeActionButton()],
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),

@@ -1,7 +1,15 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 
-/// Chuyển màn hình mượt (trượt nhẹ từ phải sang + mờ dần ~300ms).
+/// Chuyển màn hình mượt:
+/// - Trên iOS/macOS dùng [CupertinoPageRoute] để hỗ trợ cử chỉ vuốt từ cạnh trái quay lại.
+/// - Trên Android/nền tảng khác trượt nhẹ từ phải sang + mờ dần ~300ms.
 PageRoute<T> buildSmoothRoute<T>(Widget page) {
+  if (defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.macOS) {
+    return CupertinoPageRoute<T>(builder: (_) => page);
+  }
   return PageRouteBuilder<T>(
     transitionDuration: const Duration(milliseconds: 300),
     reverseTransitionDuration: const Duration(milliseconds: 260),

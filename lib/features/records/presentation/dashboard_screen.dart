@@ -16,7 +16,6 @@ import '../../../shared/widgets/metric_card.dart';
 import '../../../shared/widgets/smooth_page_route.dart';
 import '../../../shared/widgets/step_progress_circle.dart';
 import '../../activity/domain/activity_cubit.dart';
-import '../../activity/presentation/activity_screen.dart';
 import '../../activity/tracking/activity_metrics.dart';
 import '../../activity/tracking/step_tracking_provider.dart';
 import '../../alerts/data/alert.dart';

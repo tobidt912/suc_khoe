@@ -19,6 +19,29 @@ class MealService {
     await _box.put(m.id, m);
   }
 
+  /// Xóa mềm một bữa ăn (đánh dấu isDeleted để đồng bộ xóa lên Firestore).
+  Future<void> deleteMeal(String id) async {
+    final existing = _box.get(id);
+    if (existing == null || existing.userId != _uid || existing.isDeleted) {
+      return;
+    }
+    await _box.put(
+      id,
+      MealLog(
+        id: existing.id,
+        userId: existing.userId,
+        date: existing.date,
+        mealType: existing.mealType,
+        name: existing.name,
+        calories: existing.calories,
+        createdAt: existing.createdAt,
+        updatedAt: DateTime.now(),
+        isDeleted: true,
+        isSynced: false,
+      ),
+    );
+  }
+
   /// Tạo MealLog mới cho ngày hôm nay (hoặc ngày `date`).
   MealLog buildMeal({
     required String mealType,

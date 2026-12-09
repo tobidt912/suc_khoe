@@ -21,7 +21,16 @@ class AppShell extends StatefulWidget {
 
   /// Chuyển tab từ bất kỳ widget con nào trong cây của [AppShell].
   static void switchTab(BuildContext context, int index) {
-    context.findAncestorStateOfType<_AppShellState>()?.setTab(index);
+    final state =
+        context.findAncestorStateOfType<_AppShellState>() ??
+        _AppShellState._active;
+    state?.setTab(index);
+  }
+
+  /// Đóng mọi màn hình phụ đang chồng lên và chuyển thẳng về Trang chủ (tab Tổng quan).
+  static void goHome(BuildContext context) {
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    switchTab(context, 0);
   }
 
   @override
@@ -29,6 +38,7 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
+  static _AppShellState? _active;
   int _index = 0;
 
   void setTab(int index) {
@@ -41,6 +51,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
+    _active = this;
     context.read<RecordCubit>().load();
     context.read<AlertCubit>().load();
     context.read<ActivityCubit>().loadToday();
@@ -54,6 +65,12 @@ class _AppShellState extends State<AppShell> {
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _checkForUpdateSilently(),
     );
+  }
+
+  @override
+  void dispose() {
+    if (_active == this) _active = null;
+    super.dispose();
   }
 
   Future<void> _checkForUpdateSilently() async {
@@ -80,9 +97,28 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final isDark = AppTheme.isDark(context);
-    return GamificationUnlockListener(
-      child: Scaffold(
-        appBar: _index == 0 ? null : AppBar(title: Text(_titles[_index])),
+    return PopScope(
+      canPop: _index == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _index != 0) {
+          setTab(0);
+        }
+      },
+      child: GamificationUnlockListener(
+        child: Scaffold(
+          appBar: _index == 0
+              ? null
+              : AppBar(
+                  leading: IconButton(
+                    tooltip: 'Về trang chủ',
+                    icon: const Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      size: 20,
+                    ),
+                    onPressed: () => setTab(0),
+                  ),
+                  title: Text(_titles[_index]),
+                ),
         body: IndexedStack(
           index: _index,
           children: const [
@@ -149,6 +185,7 @@ class _AppShellState extends State<AppShell> {
             );
           },
         ),
+      ),
       ),
     );
   }

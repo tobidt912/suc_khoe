@@ -271,6 +271,21 @@ jobs:
           if [ -f "ios/Runner/GoogleService-Info.plist" ] && [ ! -f "$APP_PATH/GoogleService-Info.plist" ]; then
             cp "ios/Runner/GoogleService-Info.plist" "$APP_PATH/GoogleService-Info.plist"
           fi
+          # Google ML Kit Text Recognition (google-mlkit-swiftpm 9.0.3) bắt buộc có
+          # LatinOCRResources.bundle trong Runner.app, nếu thiếu sẽ lỗi "Invalid model path".
+          if [ ! -d "$APP_PATH/LatinOCRResources.bundle" ]; then
+            MLKIT_TMP="$(mktemp -d)"
+            curl -fsSL "https://github.com/d-date/google-mlkit-swiftpm/releases/download/9.0.3/LatinOCRResources.bundle.zip" -o "$MLKIT_TMP/LatinOCRResources.bundle.zip"
+            unzip -q "$MLKIT_TMP/LatinOCRResources.bundle.zip" -d "$MLKIT_TMP/out"
+            BUNDLE_SRC="$(find "$MLKIT_TMP/out" -maxdepth 3 -type d -name 'LatinOCRResources.bundle' | head -n 1)"
+            if [ -z "$BUNDLE_SRC" ]; then
+              echo "::error::Không tìm thấy LatinOCRResources.bundle trong file zip tải về."
+              exit 1
+            fi
+            cp -R "$BUNDLE_SRC" "$APP_PATH/LatinOCRResources.bundle"
+            rm -rf "$MLKIT_TMP"
+            echo "Embedded LatinOCRResources.bundle into Runner.app"
+          fi
           mkdir -p dist
           OUT_IPA="$PWD/dist/suc_khoe-ios-unsigned.ipa"
           rm -rf build/ios/iphoneos/Payload "$OUT_IPA"

@@ -4,7 +4,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../app/app_dependencies.dart';
 import '../../../app/theme/app_theme.dart';
-import '../../../core/constants/foods.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../../../shared/widgets/fade_slide_in.dart';
@@ -92,12 +91,41 @@ class ActivityScreen extends StatelessWidget {
                           'Bữa ${m.mealType}',
                           style: const TextStyle(fontSize: 15),
                         ),
-                        trailing: Text(
-                          '${m.calories.toStringAsFixed(0)} kcal',
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                          ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${m.calories.toStringAsFixed(0)} kcal',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Xóa bữa ăn',
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(
+                                Icons.delete_outline_rounded,
+                                size: 20,
+                                color: AppTheme.secondaryTextColor(context),
+                              ),
+                              onPressed: () async {
+                                await context
+                                    .read<ActivityCubit>()
+                                    .deleteMeal(m.id);
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context)
+                                    ..hideCurrentSnackBar()
+                                    ..showSnackBar(
+                                      SnackBar(
+                                        behavior: SnackBarBehavior.floating,
+                                        content: Text('Đã xóa "${m.name}"'),
+                                      ),
+                                    );
+                                }
+                              },
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -111,157 +139,6 @@ class ActivityScreen extends StatelessWidget {
   }
 
   void _showAddMeal(BuildContext context) => showAddMealSheet(context);
-}
-
-/// Mở sheet ghi bữa ăn từ bất kỳ màn hình nào (Dashboard hoặc Vận động).
-void showAddMealSheet(BuildContext context) {
-  final cubit = context.read<ActivityCubit>();
-  showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    backgroundColor: AppTheme.cardBg(context),
-    builder: (ctx) => _AddMealSheet(cubit: cubit),
-  );
-}
-
-class _AddMealSheet extends StatefulWidget {
-  const _AddMealSheet({required this.cubit});
-
-  final ActivityCubit cubit;
-
-  @override
-  State<_AddMealSheet> createState() => _AddMealSheetState();
-}
-
-class _AddMealSheetState extends State<_AddMealSheet> {
-  String _mealType = 'sáng';
-  final _name = TextEditingController();
-  final _calories = TextEditingController();
-  String? _error;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _calories.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save(String name, double? calories) async {
-    if (name.trim().isEmpty) {
-      setState(() => _error = 'Vui lòng nhập tên món');
-      return;
-    }
-    if (calories == null || calories < 0 || calories > 5000) {
-      setState(() => _error = 'Calo phải là số từ 0 đến 5000');
-      return;
-    }
-    final navigator = Navigator.of(context);
-    await widget.cubit.addMeal(
-      mealType: _mealType,
-      name: name,
-      calories: calories,
-    );
-    navigator.pop();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final chipBg = AppTheme.subtleSurfaceColor(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        0,
-        16,
-        MediaQuery.of(context).viewInsets.bottom + 16,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Ghi bữa ăn', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              children: kMealTypes
-                  .map(
-                    (t) => ChoiceChip(
-                      label: Text(t, style: const TextStyle(fontSize: 16)),
-                      selected: _mealType == t,
-                      onSelected: (_) => setState(() => _mealType = t),
-                    ),
-                  )
-                  .toList(),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Chọn món có sẵn (calo ước tính):',
-              style: TextStyle(fontSize: 16),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: kFoodItems
-                  .map(
-                    (f) => ActionChip(
-                      label: Text(
-                        '${f.name} • ${f.calories.toStringAsFixed(0)} kcal',
-                        style: const TextStyle(fontSize: 15),
-                      ),
-                      backgroundColor: chipBg,
-                      side: const BorderSide(
-                        color: Color(0xFF00C853),
-                        width: 1,
-                      ),
-                      onPressed: () => _save(f.name, f.calories),
-                    ),
-                  )
-                  .toList(),
-            ),
-            const Divider(height: 32),
-            const Text(
-              'Hoặc nhập món tự chọn:',
-              style: TextStyle(fontSize: 16),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _name,
-              decoration: const InputDecoration(labelText: 'Tên món'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _calories,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: const InputDecoration(labelText: 'Calo (kcal)'),
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  _error!,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFFD32F2F),
-                  ),
-                ),
-              ),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: () => _save(
-                _name.text,
-                double.tryParse(_calories.text.trim().replaceAll(',', '.')),
-              ),
-              child: const Text('Lưu bữa ăn'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 Widget _dayLabel(double value, TitleMeta meta, List<DateTime> days) {

@@ -37,13 +37,14 @@ class DeviceOcrService {
   Future<XFile?> pickImage({required bool fromCamera}) {
     return _picker.pickImage(
       source: fromCamera ? ImageSource.camera : ImageSource.gallery,
-      maxWidth: 2000,
-      imageQuality: 90,
+      maxWidth: 1440,
+      maxHeight: 1440,
+      imageQuality: 88,
     );
   }
 
-  /// Tạo các biến thể ảnh đã tiền xử lý (crop vùng LCD, xám, tăng tương phản, nối nét 7 đoạn, phóng to 2x)
-  /// trong Isolate nền để không làm khựng giao diện.
+  /// Tạo các biến thể ảnh đã tiền xử lý (crop vùng LCD, xám, tăng tương phản, nối nét 7 đoạn)
+  /// trong Isolate nền — giới hạn kích thước & dùng mảng byte phẳng để tránh tràn RAM / xoay lâu trên iOS.
   Future<List<({String name, Uint8List bytes})>> _buildPreprocessedVariants(
     Uint8List rawBytes,
   ) {
@@ -51,17 +52,23 @@ class DeviceOcrService {
       final decoded = img.decodeImage(rawBytes);
       if (decoded == null) return <({String name, Uint8List bytes})>[];
 
-      final upright = img.bakeOrientation(decoded);
+      var upright = img.bakeOrientation(decoded);
+      const maxEdge = 1440;
+      if (upright.width > maxEdge || upright.height > maxEdge) {
+        upright = upright.width >= upright.height
+            ? img.copyResize(upright, width: maxEdge)
+            : img.copyResize(upright, height: maxEdge);
+      }
 
-      img.Image upscale2x(img.Image src) {
-        final targetW = (src.width * 2).clamp(src.width, 2200);
-        final targetH = (src.height * targetW / src.width).round();
+      img.Image capScale(img.Image src, {int maxWidth = 1600}) {
+        final targetW = (src.width * 1.5).round().clamp(src.width, maxWidth);
         if (targetW <= src.width) return src;
+        final targetH = (src.height * targetW / src.width).round();
         return img.copyResize(
           src,
           width: targetW,
           height: targetH,
-          interpolation: img.Interpolation.cubic,
+          interpolation: img.Interpolation.linear,
         );
       }
 
@@ -78,92 +85,110 @@ class DeviceOcrService {
         return img.copyCrop(src, x: x, y: y, width: w, height: h);
       }
 
-      // Nối các khe hở giữa thanh LCD 7 đoạn bằng closing hình thái học (co tối -> giãn tối)
-      // kết hợp làm mịn nhẹ để ML Kit nhìn thấy nét số liên tục thay vì các thanh rời rạc.
-      img.Image minFilter1D(img.Image src, int radius, bool horizontal) {
-        final out = img.Image.from(src);
-        final w = src.width;
-        final h = src.height;
-        for (var y = 0; y < h; y++) {
-          for (var x = 0; x < w; x++) {
-            var best = 255;
-            for (var k = -radius; k <= radius; k++) {
-              final nx = horizontal ? (x + k).clamp(0, w - 1) : x;
-              final ny = horizontal ? y : (y + k).clamp(0, h - 1);
-              final v = src.getPixel(nx, ny).r.toInt();
-              if (v < best) best = v;
+      // Bộ lọc hình thái học 1D trên mảng Uint8List phẳng (nhanh ~15x và tốn RAM ít hơn nhiều so với getPixel).
+      Uint8List minMax1D(
+        Uint8List src,
+        int w,
+        int h,
+        int radius,
+        bool horizontal,
+        bool isMin,
+      ) {
+        final out = Uint8List(w * h);
+        if (horizontal) {
+          for (var y = 0; y < h; y++) {
+            final row = y * w;
+            for (var x = 0; x < w; x++) {
+              final x0 = x - radius < 0 ? 0 : x - radius;
+              final x1 = x + radius >= w ? w - 1 : x + radius;
+              var best = isMin ? 255 : 0;
+              for (var nx = x0; nx <= x1; nx++) {
+                final v = src[row + nx];
+                if (isMin ? v < best : v > best) best = v;
+              }
+              out[row + x] = best;
             }
-            out.setPixelRgb(x, y, best, best, best);
           }
-        }
-        return out;
-      }
-
-      img.Image maxFilter1D(img.Image src, int radius, bool horizontal) {
-        final out = img.Image.from(src);
-        final w = src.width;
-        final h = src.height;
-        for (var y = 0; y < h; y++) {
-          for (var x = 0; x < w; x++) {
-            var best = 0;
-            for (var k = -radius; k <= radius; k++) {
-              final nx = horizontal ? (x + k).clamp(0, w - 1) : x;
-              final ny = horizontal ? y : (y + k).clamp(0, h - 1);
-              final v = src.getPixel(nx, ny).r.toInt();
-              if (v > best) best = v;
+        } else {
+          for (var y = 0; y < h; y++) {
+            final y0 = y - radius < 0 ? 0 : y - radius;
+            final y1 = y + radius >= h ? h - 1 : y + radius;
+            final row = y * w;
+            for (var x = 0; x < w; x++) {
+              var best = isMin ? 255 : 0;
+              for (var ny = y0; ny <= y1; ny++) {
+                final v = src[ny * w + x];
+                if (isMin ? v < best : v > best) best = v;
+              }
+              out[row + x] = best;
             }
-            out.setPixelRgb(x, y, best, best, best);
           }
         }
         return out;
       }
 
       img.Image bridgeDarkSegments(img.Image src) {
-        final closeR = (math.min(src.width, src.height) / 220).round().clamp(
-          2,
-          5,
-        );
-        final erodeR = (closeR - 1).clamp(1, 4);
-        var res = minFilter1D(src, closeR, true);
-        res = minFilter1D(res, closeR, false);
-        res = maxFilter1D(res, erodeR, true);
-        res = maxFilter1D(res, erodeR, false);
-        return img.gaussianBlur(res, radius: 1);
+        // Thu nhỏ tạm về <= 960px trước khi chạy closing để xử lý nhanh < 300ms trên iPhone.
+        var work = src;
+        const maxMorphEdge = 960;
+        if (work.width > maxMorphEdge || work.height > maxMorphEdge) {
+          work = work.width >= work.height
+              ? img.copyResize(work, width: maxMorphEdge)
+              : img.copyResize(work, height: maxMorphEdge);
+        }
+        final w = work.width;
+        final h = work.height;
+        final gray = Uint8List(w * h);
+        var idx = 0;
+        for (var y = 0; y < h; y++) {
+          for (var x = 0; x < w; x++) {
+            gray[idx++] = work.getPixel(x, y).r.toInt();
+          }
+        }
+        final closeR = (math.min(w, h) / 220).round().clamp(2, 4);
+        final erodeR = (closeR - 1).clamp(1, 3);
+        var buf = minMax1D(gray, w, h, closeR, true, true);
+        buf = minMax1D(buf, w, h, closeR, false, true);
+        buf = minMax1D(buf, w, h, erodeR, true, false);
+        buf = minMax1D(buf, w, h, erodeR, false, false);
+
+        final out = img.Image(width: w, height: h);
+        idx = 0;
+        for (var y = 0; y < h; y++) {
+          for (var x = 0; x < w; x++) {
+            final v = buf[idx++];
+            out.setPixelRgb(x, y, v, v, v);
+          }
+        }
+        return img.gaussianBlur(out, radius: 1);
       }
 
-      // Pass 1: Crop sát vùng màn hình trung tâm, chuyển xám, chuẩn hoá dải sáng, tăng tương phản, phóng to 2x.
+      // Pass 1: Crop sát vùng màn hình trung tâm, chuyển xám, chuẩn hoá dải sáng, tăng tương phản.
       var p1 = centerCropRatio(upright, 0.10, 0.08);
       p1 = img.grayscale(p1);
       p1 = img.normalize(p1, min: 0, max: 255);
       p1 = img.contrast(p1, contrast: 175);
-      p1 = upscale2x(p1);
+      p1 = capScale(p1);
+      final b1 = Uint8List.fromList(img.encodeJpg(p1, quality: 90));
 
-      // Pass 2: Giữ khung rộng hơn + nối khe hở 7 đoạn + tương phản cao + phóng to 2x.
+      // Pass 2: Giữ khung rộng hơn + nối khe hở 7 đoạn + tương phản cao.
       var p2 = centerCropRatio(upright, 0.03, 0.03);
       p2 = img.grayscale(p2);
       p2 = img.normalize(p2, min: 0, max: 255);
       p2 = img.contrast(p2, contrast: 185);
       p2 = bridgeDarkSegments(p2);
-      p2 = upscale2x(p2);
+      final b2 = Uint8List.fromList(img.encodeJpg(p2, quality: 90));
 
       // Pass 3: Ảnh đã xoay thẳng nguyên vẹn (dự phòng khi ảnh đã là màn hình cắt sẵn).
-      var p3 = img.grayscale(img.Image.from(upright));
+      var p3 = img.grayscale(upright);
       p3 = img.normalize(p3, min: 0, max: 255);
       p3 = img.contrast(p3, contrast: 155);
+      final b3 = Uint8List.fromList(img.encodeJpg(p3, quality: 88));
 
       return [
-        (
-          name: 'crop_contrast_2x',
-          bytes: Uint8List.fromList(img.encodeJpg(p1, quality: 94)),
-        ),
-        (
-          name: 'lcd_bridge_2x',
-          bytes: Uint8List.fromList(img.encodeJpg(p2, quality: 94)),
-        ),
-        (
-          name: 'full_gray_contrast',
-          bytes: Uint8List.fromList(img.encodeJpg(p3, quality: 92)),
-        ),
+        (name: 'crop_contrast_2x', bytes: b1),
+        (name: 'lcd_bridge_2x', bytes: b2),
+        (name: 'full_gray_contrast', bytes: b3),
       ];
     });
   }
