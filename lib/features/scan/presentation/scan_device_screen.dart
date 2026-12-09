@@ -201,7 +201,9 @@ class _ScanDeviceScreenState extends State<ScanDeviceScreen> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Chụp thẳng mặt máy đo, đủ sáng, để màn hình lấp đầy khung hình, tránh bóng phản chiếu.',
+                      isBp
+                          ? 'Chụp thẳng mặt máy đo, đủ sáng, để màn hình lấp đầy khung hình, tránh bóng phản chiếu.'
+                          : 'Chụp thẳng vùng hiển thị số trên cân (hỗ trợ cả cân LED mặt kính trắng), tránh đèn rọi chói trực tiếp.',
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
@@ -292,7 +294,9 @@ class _ScanDeviceScreenState extends State<ScanDeviceScreen> {
             if (_result != null) ...[
               const SizedBox(height: 16),
               Text(
-                'Số đọc được (độ tin cậy ${(_result!.confidence * 100).round()}%). Hãy kiểm tra, sửa nếu sai rồi bấm xác nhận:',
+                _result!.hasValue
+                    ? 'Số đọc được (độ tin cậy ${(_result!.confidence * 100).round()}%). Hãy kiểm tra, sửa nếu sai rồi bấm xác nhận:'
+                    : 'Nhập số thủ công bên dưới rồi bấm xác nhận:',
                 style: const TextStyle(fontSize: 17),
               ),
               const SizedBox(height: 12),

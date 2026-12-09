@@ -43,10 +43,122 @@ class DeviceOcrService {
     );
   }
 
-  /// Tạo các biến thể ảnh đã tiền xử lý (crop vùng LCD, xám, tăng tương phản, nối nét 7 đoạn)
-  /// trong Isolate nền — giới hạn kích thước & dùng mảng byte phẳng để tránh tràn RAM / xoay lâu trên iOS.
+  /// Chuyển màn hình LED sáng trên nền kính sáng/tối (vd. cân điện tử mặt kính trắng LED trắng)
+  /// thành chữ số đen rõ nét trên nền trắng bằng White Top-Hat hình thái học (`gray - opening(gray)`)
+  /// + kéo giãn độ nhạy cố định cho nét LED mảnh + đảo màu + nối nét 7 đoạn.
+  @visibleForTesting
+  static img.Image extractBrightLedToDarkOnWhite(img.Image srcGray) {
+    var work = srcGray;
+    const maxEdge = 960;
+    if (work.width > maxEdge || work.height > maxEdge) {
+      work = work.width >= work.height
+          ? img.copyResize(work, width: maxEdge)
+          : img.copyResize(work, height: maxEdge);
+    }
+    final w = work.width;
+    final h = work.height;
+    final n = w * h;
+    final gray = Uint8List(n);
+    var idx = 0;
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        gray[idx++] = work.getPixel(x, y).r.toInt();
+      }
+    }
+
+    // Morphological Opening = dilate(erode(gray)): giữ nguyên biên lớn (cạnh chân/mặt kính -> topHat = 0)
+    // nhưng xóa sạch các nét LED mảnh phát sáng -> hiệu `gray - opened` chỉ giữ lại đúng nét số LED.
+    final openR = (math.min(w, h) / 40).round().clamp(5, 12);
+    var opened = _minMax1D(gray, w, h, openR, true, true);
+    opened = _minMax1D(opened, w, h, openR, false, true);
+    opened = _minMax1D(opened, w, h, openR, true, false);
+    opened = _minMax1D(opened, w, h, openR, false, false);
+
+    // Độ nhạy cố định (noiseFloor=6, saturation=28) để nét LED trắng trên nền kính trắng (+20..+40)
+    // luôn đen đậm (0..40) mà không bị các vùng chênh sáng lớn khác (khe ngón chân/đèn) kéo tụt tương phản.
+    const noiseFloor = 6;
+    const span = 22;
+    final inv = Uint8List(n);
+    for (var i = 0; i < n; i++) {
+      final diff = gray[i] - opened[i];
+      if (diff <= noiseFloor) {
+        inv[i] = 255;
+      } else {
+        final strength = (((diff - noiseFloor) * 255) / span).round().clamp(
+          0,
+          255,
+        );
+        inv[i] = 255 - strength;
+      }
+    }
+
+    // Nối khe hở giữa các thanh LED 7 đoạn sau khi đảo thành chữ đen trên nền trắng.
+    final closeR = (math.min(w, h) / 260).round().clamp(1, 3);
+    var closed = _minMax1D(inv, w, h, closeR, true, true);
+    closed = _minMax1D(closed, w, h, closeR, false, true);
+    if (closeR > 1) {
+      closed = _minMax1D(closed, w, h, closeR - 1, true, false);
+      closed = _minMax1D(closed, w, h, closeR - 1, false, false);
+    }
+
+    final out = img.Image(width: w, height: h);
+    idx = 0;
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final v = closed[idx++];
+        out.setPixelRgb(x, y, v, v, v);
+      }
+    }
+    return out;
+  }
+
+  /// Bộ lọc hình thái học 1D trên mảng Uint8List phẳng (nhanh ~15x và tốn RAM ít hơn nhiều so với getPixel).
+  static Uint8List _minMax1D(
+    Uint8List src,
+    int w,
+    int h,
+    int radius,
+    bool horizontal,
+    bool isMin,
+  ) {
+    final out = Uint8List(w * h);
+    if (horizontal) {
+      for (var y = 0; y < h; y++) {
+        final row = y * w;
+        for (var x = 0; x < w; x++) {
+          final x0 = x - radius < 0 ? 0 : x - radius;
+          final x1 = x + radius >= w ? w - 1 : x + radius;
+          var best = isMin ? 255 : 0;
+          for (var nx = x0; nx <= x1; nx++) {
+            final v = src[row + nx];
+            if (isMin ? v < best : v > best) best = v;
+          }
+          out[row + x] = best;
+        }
+      }
+    } else {
+      for (var y = 0; y < h; y++) {
+        final y0 = y - radius < 0 ? 0 : y - radius;
+        final y1 = y + radius >= h ? h - 1 : y + radius;
+        final row = y * w;
+        for (var x = 0; x < w; x++) {
+          var best = isMin ? 255 : 0;
+          for (var ny = y0; ny <= y1; ny++) {
+            final v = src[ny * w + x];
+            if (isMin ? v < best : v > best) best = v;
+          }
+          out[row + x] = best;
+        }
+      }
+    }
+    return out;
+  }
+
+  /// Tạo các biến thể ảnh đã tiền xử lý (crop vùng LCD, xám, tăng tương phản, nối nét 7 đoạn,
+  /// và tách LED sáng trên mặt kính sáng cho cân điện tử) trong Isolate nền.
   Future<List<({String name, Uint8List bytes})>> _buildPreprocessedVariants(
     Uint8List rawBytes,
+    HealthMetricType type,
   ) {
     return Isolate.run(() {
       final decoded = img.decodeImage(rawBytes);
@@ -85,48 +197,6 @@ class DeviceOcrService {
         return img.copyCrop(src, x: x, y: y, width: w, height: h);
       }
 
-      // Bộ lọc hình thái học 1D trên mảng Uint8List phẳng (nhanh ~15x và tốn RAM ít hơn nhiều so với getPixel).
-      Uint8List minMax1D(
-        Uint8List src,
-        int w,
-        int h,
-        int radius,
-        bool horizontal,
-        bool isMin,
-      ) {
-        final out = Uint8List(w * h);
-        if (horizontal) {
-          for (var y = 0; y < h; y++) {
-            final row = y * w;
-            for (var x = 0; x < w; x++) {
-              final x0 = x - radius < 0 ? 0 : x - radius;
-              final x1 = x + radius >= w ? w - 1 : x + radius;
-              var best = isMin ? 255 : 0;
-              for (var nx = x0; nx <= x1; nx++) {
-                final v = src[row + nx];
-                if (isMin ? v < best : v > best) best = v;
-              }
-              out[row + x] = best;
-            }
-          }
-        } else {
-          for (var y = 0; y < h; y++) {
-            final y0 = y - radius < 0 ? 0 : y - radius;
-            final y1 = y + radius >= h ? h - 1 : y + radius;
-            final row = y * w;
-            for (var x = 0; x < w; x++) {
-              var best = isMin ? 255 : 0;
-              for (var ny = y0; ny <= y1; ny++) {
-                final v = src[ny * w + x];
-                if (isMin ? v < best : v > best) best = v;
-              }
-              out[row + x] = best;
-            }
-          }
-        }
-        return out;
-      }
-
       img.Image bridgeDarkSegments(img.Image src) {
         // Thu nhỏ tạm về <= 960px trước khi chạy closing để xử lý nhanh < 300ms trên iPhone.
         var work = src;
@@ -147,10 +217,10 @@ class DeviceOcrService {
         }
         final closeR = (math.min(w, h) / 220).round().clamp(2, 4);
         final erodeR = (closeR - 1).clamp(1, 3);
-        var buf = minMax1D(gray, w, h, closeR, true, true);
-        buf = minMax1D(buf, w, h, closeR, false, true);
-        buf = minMax1D(buf, w, h, erodeR, true, false);
-        buf = minMax1D(buf, w, h, erodeR, false, false);
+        var buf = _minMax1D(gray, w, h, closeR, true, true);
+        buf = _minMax1D(buf, w, h, closeR, false, true);
+        buf = _minMax1D(buf, w, h, erodeR, true, false);
+        buf = _minMax1D(buf, w, h, erodeR, false, false);
 
         final out = img.Image(width: w, height: h);
         idx = 0;
@@ -163,32 +233,60 @@ class DeviceOcrService {
         return img.gaussianBlur(out, radius: 1);
       }
 
-      // Pass 1: Crop sát vùng màn hình trung tâm, chuyển xám, chuẩn hoá dải sáng, tăng tương phản.
-      var p1 = centerCropRatio(upright, 0.10, 0.08);
-      p1 = img.grayscale(p1);
+      // Ảnh xám gốc dùng chung cho các bộ lọc LED sáng & LCD tối.
+      final baseGray = img.grayscale(img.Image.from(upright));
+
+      // Biến thể chuyên dụng cho màn hình LED phát sáng (cân mặt kính trắng/đen LED sáng).
+      final ledFull = extractBrightLedToDarkOnWhite(baseGray);
+      final ledFullBytes = Uint8List.fromList(
+        img.encodeJpg(ledFull, quality: 92),
+      );
+
+      // Pass 1: Crop sát vùng màn hình trung tâm, chuẩn hoá dải sáng, tăng tương phản.
+      var p1 = centerCropRatio(baseGray, 0.10, 0.08);
       p1 = img.normalize(p1, min: 0, max: 255);
       p1 = img.contrast(p1, contrast: 175);
       p1 = capScale(p1);
       final b1 = Uint8List.fromList(img.encodeJpg(p1, quality: 90));
 
       // Pass 2: Giữ khung rộng hơn + nối khe hở 7 đoạn + tương phản cao.
-      var p2 = centerCropRatio(upright, 0.03, 0.03);
-      p2 = img.grayscale(p2);
+      var p2 = centerCropRatio(baseGray, 0.03, 0.03);
       p2 = img.normalize(p2, min: 0, max: 255);
       p2 = img.contrast(p2, contrast: 185);
       p2 = bridgeDarkSegments(p2);
       final b2 = Uint8List.fromList(img.encodeJpg(p2, quality: 90));
 
       // Pass 3: Ảnh đã xoay thẳng nguyên vẹn (dự phòng khi ảnh đã là màn hình cắt sẵn).
-      var p3 = img.grayscale(upright);
-      p3 = img.normalize(p3, min: 0, max: 255);
+      var p3 = img.normalize(img.Image.from(baseGray), min: 0, max: 255);
       p3 = img.contrast(p3, contrast: 155);
       final b3 = Uint8List.fromList(img.encodeJpg(p3, quality: 88));
+
+      if (type == HealthMetricType.weight) {
+        // Trên cân đứng, dãy LED thường nằm ở nửa trên giữa 2 bàn chân.
+        final topW = (ledFull.width * 0.76).round().clamp(100, ledFull.width);
+        final topH = (ledFull.height * 0.62).round().clamp(100, ledFull.height);
+        final topX = ((ledFull.width - topW) / 2).round();
+        final ledTop = capScale(
+          img.copyCrop(ledFull, x: topX, y: 0, width: topW, height: topH),
+          maxWidth: 1400,
+        );
+        final ledTopBytes = Uint8List.fromList(
+          img.encodeJpg(ledTop, quality: 92),
+        );
+        return [
+          (name: 'led_bright_top', bytes: ledTopBytes),
+          (name: 'led_bright_full', bytes: ledFullBytes),
+          (name: 'crop_contrast_2x', bytes: b1),
+          (name: 'lcd_bridge_2x', bytes: b2),
+          (name: 'full_gray_contrast', bytes: b3),
+        ];
+      }
 
       return [
         (name: 'crop_contrast_2x', bytes: b1),
         (name: 'lcd_bridge_2x', bytes: b2),
         (name: 'full_gray_contrast', bytes: b3),
+        (name: 'led_bright_full', bytes: ledFullBytes),
       ];
     });
   }
@@ -198,7 +296,7 @@ class DeviceOcrService {
     Directory? tempDir;
     try {
       final rawBytes = await File(image.path).readAsBytes();
-      final variants = await _buildPreprocessedVariants(rawBytes);
+      final variants = await _buildPreprocessedVariants(rawBytes, type);
 
       OcrResult? best;
       RecognizedText? fullFrameRecognized;
@@ -524,6 +622,35 @@ class DeviceOcrService {
     r'\b(PULSE|PUL|HR|BPM|NHỊP TIM|NHIP TIM|/MIN)\b',
     caseSensitive: false,
   );
+  static final RegExp _weightLabelReg = RegExp(
+    r'\b(KG|LB|LBS|BMI|CÂN|WEIGHT)\b',
+    caseSensitive: false,
+  );
+  static final RegExp _codeSyntaxReg = RegExp(
+    r'[{};]|=>|\(\)\s*\{|\b(import|void|final|const|class|return|expect|group|test)\b',
+  );
+
+  /// Từ chối ảnh không phải màn hình thiết bị đo (màn hình máy tính/code, trang sách, hóa đơn...)
+  /// để tránh nhặt số ngẫu nhiên trong văn bản dài làm chỉ số sức khỏe.
+  static bool _looksLikeNonDeviceText(
+    String text, {
+    required bool hasMedicalLabels,
+  }) {
+    if (_codeSyntaxReg.hasMatch(text)) return true;
+    final unrelatedWords = RegExp(r'[A-Za-zÀ-ỹ]{3,}')
+        .allMatches(text)
+        .map((m) => m.group(0)!.toUpperCase())
+        .where((w) => !_knownLabels.contains(w))
+        .length;
+    if (unrelatedWords >= 16) return true;
+    if (!hasMedicalLabels && unrelatedWords >= 6) return true;
+    final nonEmptyLines = text
+        .split('\n')
+        .where((l) => l.trim().isNotEmpty)
+        .length;
+    if (!hasMedicalLabels && nonEmptyLines >= 8) return true;
+    return false;
+  }
 
   /// Phân tích theo nhãn + tọa độ dòng từ ML Kit để xử lý trường hợp nhãn và số nằm ở 2 cột tách biệt.
   OcrResult _parseBloodPressureWithGeometry(RecognizedText recognized) {
@@ -532,18 +659,22 @@ class DeviceOcrService {
     ];
     if (lines.isEmpty) return _parseBloodPressure(recognized.text);
 
+    final labelKinds = <String>{};
     final labelLines = <({String kind, TextLine line})>[];
     final numLines = <({int value, double cy, double area})>[];
 
     for (final line in lines) {
       final raw = line.text.trim();
       if (_sysLabelReg.hasMatch(raw)) {
+        labelKinds.add('sys');
         labelLines.add((kind: 'sys', line: line));
       }
       if (_diaLabelReg.hasMatch(raw)) {
+        labelKinds.add('dia');
         labelLines.add((kind: 'dia', line: line));
       }
       if (_pulLabelReg.hasMatch(raw)) {
+        labelKinds.add('pul');
         labelLines.add((kind: 'pul', line: line));
       }
 
@@ -558,7 +689,11 @@ class DeviceOcrService {
       }
     }
 
-    if (numLines.isEmpty) {
+    if (_looksLikeNonDeviceText(
+          recognized.text,
+          hasMedicalLabels: labelKinds.isNotEmpty,
+        ) ||
+        numLines.isEmpty) {
       return OcrResult(confidence: 0, rawText: recognized.text);
     }
 
@@ -632,6 +767,7 @@ class DeviceOcrService {
       dia: dia,
       pul: pul,
       rawText: recognized.text,
+      labelCount: labelKinds.length,
     );
   }
 
@@ -641,6 +777,18 @@ class DeviceOcrService {
         .map((l) => l.trim())
         .where((l) => l.isNotEmpty)
         .toList();
+
+    final labelKinds = <String>{
+      if (_sysLabelReg.hasMatch(text)) 'sys',
+      if (_diaLabelReg.hasMatch(text)) 'dia',
+      if (_pulLabelReg.hasMatch(text)) 'pul',
+    };
+    if (_looksLikeNonDeviceText(
+      text,
+      hasMedicalLabels: labelKinds.isNotEmpty,
+    )) {
+      return OcrResult(confidence: 0, rawText: text);
+    }
 
     int? sys;
     int? dia;
@@ -719,7 +867,13 @@ class DeviceOcrService {
       }
     }
 
-    return _buildBpResult(sys: sys, dia: dia, pul: pul, rawText: text);
+    return _buildBpResult(
+      sys: sys,
+      dia: dia,
+      pul: pul,
+      rawText: text,
+      labelCount: labelKinds.length,
+    );
   }
 
   OcrResult _buildBpResult({
@@ -727,6 +881,7 @@ class DeviceOcrService {
     required int? dia,
     required int? pul,
     required String rawText,
+    int labelCount = 0,
   }) {
     if (sys == null || dia == null) {
       return OcrResult(
@@ -737,20 +892,46 @@ class DeviceOcrService {
         rawText: rawText,
       );
     }
+    // Khi không có nhãn y tế (SYS/DIA/PUL), kiểm tra hợp lý sinh lý để tránh bắt nhầm số ngẫu nhiên.
+    if (labelCount == 0) {
+      final pulsePressure = sys - dia;
+      if (dia < 40 || dia > 140 || pulsePressure < 15 || pulsePressure > 120) {
+        return OcrResult(confidence: 0, rawText: rawText);
+      }
+      return OcrResult(
+        systolic: sys,
+        diastolic: dia,
+        heartRate: pul,
+        confidence: pul != null ? 0.65 : 0.55,
+        rawText: rawText,
+      );
+    }
+    final conf = labelCount >= 2
+        ? (pul != null ? 0.90 : 0.78)
+        : (pul != null ? 0.75 : 0.65);
     return OcrResult(
       systolic: sys,
       diastolic: dia,
       heartRate: pul,
-      confidence: pul != null ? 0.9 : 0.7,
+      confidence: conf,
       rawText: rawText,
     );
   }
 
   OcrResult _parseWeight(String text) {
-    final normalized = text
+    if (_looksLikeNonDeviceText(
+      text,
+      hasMedicalLabels: _weightLabelReg.hasMatch(text),
+    )) {
+      return OcrResult(confidence: 0, rawText: text);
+    }
+    final normalizedLines = text
         .split('\n')
         .map((line) => _normalizeLine(line, allowDecimal: true))
-        .join('\n');
+        .toList();
+    final normalized = normalizedLines.join('\n');
+
+    // 1. Số thập phân rõ ràng (vd. 44.25, 62,5, 105.4).
     final decimals = RegExp(r'\d{1,3}[.,]\d{1,2}')
         .allMatches(normalized)
         .map((m) => double.tryParse(m.group(0)!.replaceAll(',', '.')))
@@ -758,13 +939,51 @@ class DeviceOcrService {
         .where((v) => v >= 1 && v <= 300)
         .toList();
     if (decimals.isNotEmpty) {
-      return OcrResult(weight: decimals.first, confidence: 0.85, rawText: text);
+      return OcrResult(weight: decimals.first, confidence: 0.88, rawText: text);
     }
-    final ints = _integers(text).where((n) => n >= 20 && n <= 300).toList();
-    if (ints.isNotEmpty) {
+
+    // 2. Cân LED mất dấu chấm thành khoảng trắng hoặc dấu nháy (vd. "44 25" -> 44.25).
+    for (final line in normalizedLines) {
+      final spaced = RegExp(r'\b(\d{2,3})[\s\x27]+(\d{1,2})\b').firstMatch(line);
+      if (spaced != null) {
+        final whole = int.tryParse(spaced.group(1)!);
+        final frac = spaced.group(2)!;
+        if (whole != null && whole >= 20 && whole <= 250) {
+          final parsed = double.tryParse('$whole.$frac');
+          if (parsed != null && parsed >= 20 && parsed <= 250) {
+            return OcrResult(weight: parsed, confidence: 0.80, rawText: text);
+          }
+        }
+      }
+    }
+
+    // 3. Cân điện tử 2 chữ số thập phân bị ML Kit bỏ qua dấu chấm nhỏ (vd. "4425" -> 44.25, "10525" -> 105.25).
+    final longDigits = RegExp(r'(?<!\d)\d{4,5}(?!\d)')
+        .allMatches(normalized)
+        .map((m) => int.tryParse(m.group(0)!))
+        .whereType<int>()
+        .toList();
+    for (final n in longDigits) {
+      if (n >= 2000 && n <= 25000) {
+        return OcrResult(weight: n / 100.0, confidence: 0.78, rawText: text);
+      }
+      if (n >= 1000 && n < 2000) {
+        return OcrResult(weight: n / 10.0, confidence: 0.72, rawText: text);
+      }
+    }
+
+    // 4. Số 3 chữ số vượt ngưỡng cân nguyên (vd. "442" -> 44.2, "625" -> 62.5) hoặc cân nguyên 20..220.
+    final allInts = _integers(text);
+    for (final n in allInts) {
+      if (n > 220 && n <= 999) {
+        return OcrResult(weight: n / 10.0, confidence: 0.72, rawText: text);
+      }
+    }
+    final wholeWeights = allInts.where((n) => n >= 20 && n <= 220).toList();
+    if (wholeWeights.isNotEmpty) {
       return OcrResult(
-        weight: ints.first.toDouble(),
-        confidence: 0.5,
+        weight: wholeWeights.first.toDouble(),
+        confidence: 0.60,
         rawText: text,
       );
     }
