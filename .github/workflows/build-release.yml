@@ -19,11 +19,12 @@ on:
         type: boolean
         default: false
       macos_runner:
-        description: 'Máy ảo macOS build iOS (chọn macos-15-intel để né nghẽn hàng đợi arm64)'
+        description: 'Máy ảo macOS build iOS (chọn macos-15-intel / macos-26-intel để né nghẽn hàng đợi arm64)'
         type: choice
         default: 'macos-15-intel'
         options:
           - macos-15-intel
+          - macos-26-intel
           - macos-15
           - macos-26
           - macos-latest
@@ -110,6 +111,40 @@ jobs:
     runs-on: ${{ inputs.macos_runner || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Select Xcode 26+ (Swift 6.2+ for firebase-ios-sdk 13+)
+        run: |
+          BEST_XCODE=$(python3 - <<'PY'
+          import glob, os, re
+
+          def parse_ver(path):
+              name = os.path.basename(path)
+              low = name.lower()
+              if any(tag in low for tag in ("beta", "rc", "preview")):
+                  return None
+              m = re.match(r"^Xcode_(\d+(?:\.\d+)*)\.app$", name)
+              if not m:
+                  return None
+              return tuple(int(p) for p in m.group(1).split("."))
+
+          cands = []
+          for p in glob.glob("/Applications/Xcode_*.app"):
+              v = parse_ver(p)
+              if v and v[0] >= 26:
+                  cands.append((v, p))
+
+          # Ưu tiên bản ổn định dòng Xcode 26 mới nhất (tránh nhảy sang bản preview mới hơn).
+          v26 = [c for c in cands if c[0][0] == 26]
+          chosen = sorted(v26 or cands)[-1][1] if (v26 or cands) else ""
+          print(chosen)
+          PY
+          )
+          if [ -n "$BEST_XCODE" ]; then
+            echo "Switching Xcode to $BEST_XCODE"
+            sudo xcode-select -s "$BEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          swift --version
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
