@@ -2,15 +2,25 @@
 
 Ghi lại các thay đổi đáng chú ý của project. Định dạng theo [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.1.1] - 2026-12-10
 
 ### Added
-- Tự kiểm tra bản cập nhật qua GitHub Releases (`package_info_plus`, `url_launcher`): kiểm tra ngầm khi mở app (tối đa 1 lần / 6 giờ) và nút "Kiểm tra cập nhật" trong Cài đặt. Hộp thoại có "Cập nhật ngay" để mở link APK, và "Bỏ qua bản này".
-- Khai báo rõ quyền `INTERNET` cho bản release và `<queries>` mở link `https` (Android 11+).
+- Hỗ trợ build và đóng gói bản iOS không ký (`.ipa`, cài qua Sideloadly / SideStore) song song với Android `.apk` trên GitHub Actions (`build-release.yml`), tự động đăng cả 2 file lên GitHub Releases khi đẩy tag `v*`.
+- Kiểm tra cập nhật đa nền tảng: tự nhận diện đúng file `.apk` (Android) hoặc `.ipa` (iOS) trên GitHub Releases kèm hướng dẫn cài lại qua Sideloadly/SideStore trên iOS.
+- Nâng cấp Ghi bữa ăn (`AddMealSheet`): tìm kiếm không dấu toàn bộ 100+ món Việt, chọn ghép nhiều món với khẩu phần (`0.5x`–`5x`), bộ tính calo theo nguyên liệu/gram (34 nguyên liệu phổ biến) hoặc theo Đạm·Tinh bột·Béo (`4P + 4C + 9F`), lưu "Món của tôi" vào Hive và xóa bữa ăn.
+- Bổ sung nút `<` về Trang chủ trên thanh tiêu đề các tab và nút Home 1 chạm ở toàn bộ màn hình phụ; bật vuốt cạnh trái quay lại chuẩn iOS (`CupertinoPageRoute`).
+- Mở rộng bộ kiểm thử lên 138 unit/widget test (OCR cân LED trắng, lọc màn hình không phải thiết bị, CoreMotion iOS và bộ tính calo).
+
+### Fixed
+- Sửa lỗi văng app khi quét thiết bị (OCR) trên iOS: bổ sung `-ObjC` / `-all_load`, nhúng `LatinOCRResources.bundle` (ML Kit 9.0.3), nâng `google_mlkit_text_recognition` lên `1.0.3` tương thích `firebase-ios-sdk 13`, và tối ưu bộ nhớ/tốc độ tiền xử lý ảnh.
+- Cải thiện OCR cho cân điện tử mặt kính trắng LED trắng (lọc hình thái White Top-Hat + nối nét 7 đoạn), nhận diện số thiếu dấu thập phân (`4425` → `44.25`), và chặn đọc nhầm số ảo từ ảnh màn hình code/văn bản không phải thiết bị đo.
+- Sửa độ trễ đếm bước và trạng thái "Đứng yên / Đang đi bộ" trên iOS: đồng bộ sẵn số bước `CMPedometer` (CoreMotion) khi mở hoặc quay lại app và khởi chạy `pedestrianStatus` ngay khi bắt đầu theo dõi.
 
 ## [1.1.0] - 2026-12-06
 
 ### Added
+- Tự kiểm tra bản cập nhật qua GitHub Releases (`package_info_plus`, `url_launcher`): kiểm tra ngầm khi mở app (tối đa 1 lần / 6 giờ) và nút "Kiểm tra cập nhật" trong Cài đặt. Hộp thoại có "Cập nhật ngay" để mở link tải bản mới và "Bỏ qua bản này".
+- Khai báo rõ quyền `INTERNET` cho bản release và `<queries>` mở link `https` (Android 11+).
 - Đếm bước chân realtime qua `StepTrackingProvider` (package `provider`). Số bước, quãng đường, calo và phút vận động cập nhật ngay trên Tổng quan và Vận động mà không cần tải lại.
 - Định vị GPS tùy chọn (`geolocator`), chỉ chạy khi app đang mở:
   - Lọc nhiễu khi đứng yên.
