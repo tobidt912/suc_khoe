@@ -2,6 +2,22 @@
 
 Ghi lại các thay đổi đáng chú ý của project. Định dạng theo [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.0] - 2026-12-11
+
+### Added
+- **Trợ lý dinh dưỡng AI (Cloudflare Worker Proxy + Gemini API):**
+  - Nút pop tròn **AI** nổi (kéo thả tự do, tự hít về mép trái/phải) mở màn hình **Khung Chat AI** 2 chiều, nhớ ngữ cảnh hội thoại trong ngày và ẩn danh dữ liệu y tế trước khi gửi.
+  - Hỏi gì trả lời đúng trọng tâm (hỏi calo/dinh dưỡng trả lời gọn bằng chữ; khi hỏi gợi ý món/thực đơn mới đính kèm thẻ món có nút **Ghi bữa này** 1 chạm và **Lưu** vào Món của tôi).
+  - Xác thực bằng Firebase Auth ID Token, giấu 100% Gemini API key ở Cloudflare Worker Secret (không có key trong app hay GitHub), hỗ trợ tự động build kèm URL proxy qua GitHub Secret `AI_NUTRITION_PROXY_URL` và tự fallback ngoại tuyến khi mất mạng.
+- Mở rộng bộ kiểm thử lên 151 unit/widget test (trục biểu đồ, ẩn danh dữ liệu AI, chat đa lượt và nút pop tròn).
+
+### Changed
+- **Giao diện Clean UI tràn viền (Edge-to-Edge):** thanh trạng thái trên & thanh điều hướng đáy trong suốt trên Android/iOS, thanh điều hướng đáy kính mờ (`extendBody` + `BackdropFilter`), bảng màu Emerald dịu đồng bộ Light/Dark Mode, thanh lọc pill & segmented control gọn kiểu iOS.
+- Tinh giản màn Tổng quan & Vận động: bỏ nút ngôi sao thừa, bỏ thanh màu dày 6px trên thẻ chỉ số, gỡ khối "Gợi ý bữa ăn" tĩnh trùng lặp (gom gọn vào nút pop tròn AI).
+
+### Fixed
+- Sửa triệt để lỗi biểu đồ theo dõi tháng: trục X chia đều 6 ngày không còn đè chữ ở góc phải (`09/121/12`), trục Y tự làm tròn bội số đẹp hết dính số ở biên (`34/40`, `140/150`), bỏ `.0` thừa, chuyển sang lưới ngang mảnh và 3 ô KPI ngang; đồng bộ lưới & trục cho biểu đồ 7 ngày.
+
 ## [1.1.1] - 2026-12-10
 
 ### Added

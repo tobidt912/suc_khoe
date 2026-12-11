@@ -56,28 +56,34 @@ class DashboardScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final deps = context.read<AppDependencies>();
     final prefs = deps.prefs;
+    final viewPad = MediaQuery.paddingOf(context);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: SafeArea(
-        child: ValueListenableBuilder(
-          valueListenable: prefs.listenable,
-          builder: (context, box, child) {
-            return StreamBuilder<List<HealthRecord>>(
-              stream: deps.records.watchRecords(),
-              builder: (context, snapshot) {
-                final records = snapshot.data ?? const <HealthRecord>[];
-                final latest = <HealthMetricType, HealthRecord>{};
-                for (final r in records) {
-                  latest.putIfAbsent(r.type, () => r);
-                }
-                return RefreshIndicator(
-                  color: const Color(0xFF00C853),
-                  onRefresh: () => _onRefresh(context),
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
-                    children: [
+      body: ValueListenableBuilder(
+        valueListenable: prefs.listenable,
+        builder: (context, box, child) {
+          return StreamBuilder<List<HealthRecord>>(
+            stream: deps.records.watchRecords(),
+            builder: (context, snapshot) {
+              final records = snapshot.data ?? const <HealthRecord>[];
+              final latest = <HealthMetricType, HealthRecord>{};
+              for (final r in records) {
+                latest.putIfAbsent(r.type, () => r);
+              }
+              return RefreshIndicator(
+                color: AppTheme.primaryColor,
+                edgeOffset: viewPad.top,
+                onRefresh: () => _onRefresh(context),
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.fromLTRB(
+                    12,
+                    viewPad.top + 4,
+                    12,
+                    viewPad.bottom + 88,
+                  ),
+                  children: [
                       // 1. Header thương hiệu riêng
                       const FadeSlideIn(index: 0, child: _DashboardHeader()),
 
@@ -113,16 +119,7 @@ class DashboardScreen extends StatelessWidget {
                           ),
                         ),
 
-                      // 6. Thẻ Gợi ý bữa ăn thông minh (Sáng/Trưa/Tối/Phụ + ghi 1 chạm)
-                      if (prefs.isSectionEnabled('mealSuggestions'))
-                        FadeSlideIn(
-                          index: 5,
-                          child: MealSuggestionCompactCard(
-                            onSeeAllTap: () => AppShell.switchTab(context, 2),
-                          ),
-                        ),
-
-                      // 5. 5 thẻ chỉ số sức khỏe (Huyết áp, Nhịp tim, Đường huyết, Nhiệt độ, Cân nặng)
+                      // 6. 5 thẻ chỉ số sức khỏe (Huyết áp, Nhịp tim, Đường huyết, Nhiệt độ, Cân nặng)
                       if (prefs.isSectionEnabled('metrics')) ...[
                         SectionTitle(
                           'Chỉ số sức khỏe',
@@ -162,47 +159,42 @@ class DashboardScreen extends StatelessWidget {
                           child: _RecommendationCard(),
                         ),
                       ],
-                    ],
-                  ),
-                );
-              },
-            );
-          },
-        ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
       ),
     );
   }
 }
 
-class _DashboardHeader extends StatefulWidget {
+class _DashboardHeader extends StatelessWidget {
   const _DashboardHeader();
-
-  @override
-  State<_DashboardHeader> createState() => _DashboardHeaderState();
-}
-
-class _DashboardHeaderState extends State<_DashboardHeader> {
-  bool _starred = false;
 
   @override
   Widget build(BuildContext context) {
     final primaryText = AppTheme.primaryTextColor(context);
+    final isDark = AppTheme.isDark(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.only(top: 4, bottom: 8),
       child: Row(
         children: [
           Container(
-            width: 38,
-            height: 38,
+            width: 36,
+            height: 36,
             decoration: BoxDecoration(
-              color: AppTheme.primaryColor.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(12),
+              color: AppTheme.primaryColor.withValues(
+                alpha: isDark ? 0.18 : 0.12,
+              ),
+              borderRadius: BorderRadius.circular(11),
             ),
             child: const Center(
               child: FaIcon(
                 FontAwesomeIcons.heartPulse,
                 color: AppTheme.primaryColor,
-                size: 19,
+                size: 17,
               ),
             ),
           ),
@@ -211,43 +203,30 @@ class _DashboardHeaderState extends State<_DashboardHeader> {
             child: Text(
               'Sức Khỏe Tại Nhà',
               style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
                 color: primaryText,
-                letterSpacing: -0.4,
+                letterSpacing: -0.2,
               ),
             ),
           ),
           IconButton(
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            tooltip: 'Mục yêu thích',
+            tooltip: 'Ghi chỉ số mới',
             icon: Icon(
-              _starred ? Icons.star_rounded : Icons.star_border_rounded,
-              color: _starred ? const Color(0xFFFFB300) : primaryText,
-              size: 26,
+              Icons.add_circle_outline_rounded,
+              color: primaryText,
+              size: 24,
             ),
-            onPressed: () {
-              setState(() => _starred = !_starred);
-              ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(
-                  SnackBar(
-                    duration: const Duration(seconds: 2),
-                    content: Text(
-                      _starred
-                          ? 'Đã đánh dấu bảng tổng quan yêu thích'
-                          : 'Đã bỏ đánh dấu yêu thích',
-                    ),
-                  ),
-                );
-            },
+            onPressed: () => Navigator.of(
+              context,
+            ).push(buildSmoothRoute<void>(const AddRecordScreen())),
           ),
           PopupMenuButton<String>(
             tooltip: 'Tùy chọn',
             icon: Icon(
-              Icons.more_vert_rounded,
+              Icons.more_horiz_rounded,
               color: primaryText,
-              size: 26,
+              size: 24,
             ),
             onSelected: (value) {
               if (value == 'settings') {
@@ -500,12 +479,12 @@ class _QuickActionsRow extends StatelessWidget {
                 _SheetActionTile(
                   faIcon: FontAwesomeIcons.bowlFood,
                   color: const Color(0xFFFF7043),
-                  title: 'Gợi ý món ăn',
+                  title: 'Chat AI thực đơn',
                   subtitle:
-                      'Thực đơn món Việt theo calo còn lại và tình trạng sức khỏe',
+                      'Hỏi đáp AI về món ăn Việt, calo & nguyên liệu sẵn có',
                   onTap: () {
                     Navigator.pop(ctx);
-                    showFoodSuggestionSheet(context);
+                    openAiNutritionChat(context);
                   },
                 ),
                 _SheetActionTile(
@@ -552,26 +531,16 @@ class _QuickActionsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = AppTheme.isDark(context);
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
       decoration: BoxDecoration(
         color: AppTheme.cardBg(context),
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(
           color: AppTheme.cardBorderColor(context),
-          width: 1.2,
+          width: 1,
         ),
-        boxShadow: isDark
-            ? const []
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.02),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -579,19 +548,19 @@ class _QuickActionsRow extends StatelessWidget {
           _QuickActionButton(
             faIcon: FontAwesomeIcons.personWalking,
             label: 'Đi bộ',
-            color: const Color(0xFF00C853),
+            color: AppTheme.primaryColor,
             onTap: () => AppShell.switchTab(context, 2),
           ),
           _QuickActionButton(
             faIcon: FontAwesomeIcons.utensils,
             label: 'Ăn uống',
-            color: const Color(0xFFFB8C00),
+            color: const Color(0xFFEA580C),
             onTap: () => showAddMealSheet(context),
           ),
           _QuickActionButton(
             faIcon: FontAwesomeIcons.camera,
             label: 'Quét thiết bị',
-            color: const Color(0xFF2979FF),
+            color: AppTheme.secondaryColor,
             onTap: () => Navigator.of(
               context,
             ).push(buildSmoothRoute<void>(const ScanDeviceScreen())),
@@ -762,152 +731,133 @@ class _MealSummaryCard extends StatelessWidget {
         final remaining = (safeTarget - eaten).clamp(0, safeTarget);
 
         return Container(
-          margin: const EdgeInsets.symmetric(vertical: 6),
+          margin: const EdgeInsets.symmetric(vertical: 5),
           decoration: BoxDecoration(
             color: AppTheme.cardBg(context),
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(
               color: AppTheme.cardBorderColor(context),
-              width: 1.2,
+              width: 1,
             ),
-            boxShadow: isDark
-                ? const []
-                : [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.02),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
           ),
           clipBehavior: Clip.antiAlias,
-          child: Stack(
-            children: [
-              Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(24),
-                  onTap: () => AppShell.switchTab(context, 2),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 16,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => AppShell.switchTab(context, 2),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: isDark ? 0.16 : 0.10),
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                      child: const Center(
+                        child: FaIcon(
+                          FontAwesomeIcons.utensils,
+                          color: accent,
+                          size: 19,
+                        ),
+                      ),
                     ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 52,
-                          height: 52,
-                          decoration: BoxDecoration(
-                            color: accent.withValues(
-                              alpha: isDark ? 0.20 : 0.14,
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Ăn uống',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: secondaryText,
                             ),
-                            shape: BoxShape.circle,
                           ),
-                          child: const Center(
-                            child: FaIcon(
-                              FontAwesomeIcons.utensils,
+                          const SizedBox(height: 3),
+                          TweenAnimationBuilder<double>(
+                            key: ValueKey<int>(eaten * 31 + safeTarget),
+                            tween: Tween<double>(
+                              begin: 0,
+                              end: eaten.toDouble(),
+                            ),
+                            duration: const Duration(milliseconds: 550),
+                            curve: Curves.easeOutCubic,
+                            builder: (context, v, _) => Text(
+                              '${v.round()} / $formattedTarget kcal',
+                              style: TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w700,
+                                color: primaryText,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: LinearProgressIndicator(
+                              value: (eaten / safeTarget).clamp(0.0, 1.0),
+                              minHeight: 5,
+                              backgroundColor: subtleBg,
                               color: accent,
-                              size: 22,
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Ăn uống',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: secondaryText,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              TweenAnimationBuilder<double>(
-                                key: ValueKey<int>(eaten * 31 + safeTarget),
-                                tween: Tween<double>(
-                                  begin: 0,
-                                  end: eaten.toDouble(),
-                                ),
-                                duration: const Duration(milliseconds: 700),
-                                curve: Curves.easeOutCubic,
-                                builder: (context, v, _) => Text(
-                                  'Calo ăn vào hôm nay: ${v.round()} / $formattedTarget kcal',
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w800,
-                                    color: primaryText,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: LinearProgressIndicator(
-                                  value: (eaten / safeTarget).clamp(0.0, 1.0),
-                                  minHeight: 6,
-                                  backgroundColor: subtleBg,
-                                  color: accent,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Còn lại ${_formatThousands(remaining)} kcal trong mục tiêu ngày',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: secondaryText,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Material(
-                          color: subtleBg,
-                          borderRadius: BorderRadius.circular(20),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(20),
-                            onTap: () => showAddMealSheet(context),
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(
-                                minWidth: 64,
-                                minHeight: 48,
-                              ),
-                              child: Center(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 10,
-                                  ),
-                                  child: Text(
-                                    'Ghi',
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
-                                      color: primaryText,
-                                    ),
-                                  ),
-                                ),
-                              ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Còn lại ${_formatThousands(remaining)} kcal hôm nay',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: secondaryText,
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 10),
+                    Material(
+                      color: subtleBg,
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => showAddMealSheet(context),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minWidth: 54,
+                            minHeight: 38,
+                          ),
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                              child: Text(
+                                'Ghi',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: primaryText,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: 6,
-                child: ColoredBox(color: accent),
-              ),
-            ],
+            ),
           ),
         );
       },
@@ -1108,48 +1058,49 @@ class _RecommendationCard extends StatelessWidget {
             : const [];
         if (list.isEmpty) {
           return Container(
-            margin: const EdgeInsets.symmetric(vertical: 6),
+            margin: const EdgeInsets.symmetric(vertical: 5),
             decoration: BoxDecoration(
               color: AppTheme.cardBg(context),
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(18),
               border: Border.all(
                 color: AppTheme.cardBorderColor(context),
-                width: 1.2,
+                width: 1,
               ),
             ),
             child: Material(
               color: Colors.transparent,
               child: InkWell(
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: BorderRadius.circular(18),
                 onTap: () => Navigator.of(
                   context,
                 ).push(buildSmoothRoute<void>(const RecommendationsScreen())),
                 child: Padding(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.all(16),
                   child: Row(
                     children: [
                       Container(
-                        width: 44,
-                        height: 44,
+                        width: 40,
+                        height: 40,
                         decoration: BoxDecoration(
-                          color: AppTheme.primaryColor.withValues(alpha: 0.14),
-                          shape: BoxShape.circle,
+                          color: AppTheme.primaryColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
                         ),
                         child: const Center(
                           child: FaIcon(
                             FontAwesomeIcons.lightbulb,
                             color: AppTheme.primaryColor,
-                            size: 20,
+                            size: 18,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 14),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Hãy ghi số đo sức khỏe để AI đưa ra đề xuất dinh dưỡng và tập luyện.',
+                          'Hãy ghi số đo sức khỏe để nhận đề xuất dinh dưỡng và tập luyện phù hợp.',
                           style: TextStyle(
-                            fontSize: 16,
+                            fontSize: 14.5,
                             color: secondaryText,
+                            height: 1.35,
                           ),
                         ),
                       ),
@@ -1166,52 +1117,43 @@ class _RecommendationCard extends StatelessWidget {
         }
         final r = list.first;
         return Container(
-          margin: const EdgeInsets.symmetric(vertical: 6),
+          margin: const EdgeInsets.symmetric(vertical: 5),
           decoration: BoxDecoration(
             color: AppTheme.cardBg(context),
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(
               color: AppTheme.cardBorderColor(context),
-              width: 1.2,
+              width: 1,
             ),
-            boxShadow: isDark
-                ? const []
-                : [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.02),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
           ),
           child: Material(
             color: Colors.transparent,
             child: InkWell(
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(18),
               onTap: () => Navigator.of(
                 context,
               ).push(buildSmoothRoute<void>(const RecommendationsScreen())),
               child: Padding(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
                         Container(
-                          width: 40,
-                          height: 40,
+                          width: 36,
+                          height: 36,
                           decoration: BoxDecoration(
                             color: const Color(
-                              0xFFFF9800,
-                            ).withValues(alpha: isDark ? 0.22 : 0.15),
-                            shape: BoxShape.circle,
+                              0xFFD97706,
+                            ).withValues(alpha: isDark ? 0.18 : 0.12),
+                            borderRadius: BorderRadius.circular(11),
                           ),
                           child: const Center(
                             child: FaIcon(
                               FontAwesomeIcons.lightbulb,
-                              color: Color(0xFFFF9800),
-                              size: 18,
+                              color: Color(0xFFD97706),
+                              size: 16,
                             ),
                           ),
                         ),
@@ -1220,7 +1162,7 @@ class _RecommendationCard extends StatelessWidget {
                           child: Text(
                             r.title,
                             style: TextStyle(
-                              fontSize: 17,
+                              fontSize: 16,
                               fontWeight: FontWeight.w700,
                               color: primaryText,
                             ),
@@ -1232,13 +1174,13 @@ class _RecommendationCard extends StatelessWidget {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     Text(
                       r.message,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 16,
+                        fontSize: 14.5,
                         color: secondaryText,
                         height: 1.4,
                       ),

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -16,6 +17,7 @@ import '../../activity/tracking/step_tracking_provider.dart';
 import '../../auth/data/auth_service.dart';
 import '../../auth/domain/auth_cubit.dart';
 import '../../gamification/gamification.dart';
+import '../../nutrition/data/ai_food_advisor_service.dart';
 import 'goals_screen.dart';
 import 'import_data_flow.dart';
 import 'manage_home_screen.dart';
@@ -90,6 +92,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
         );
+    }
+  }
+
+  Future<void> _configureAiProxy() async {
+    final ai = context.read<AppDependencies>().aiFoodAdvisor;
+    final messenger = ScaffoldMessenger.of(context);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _AiProxyConfigDialog(ai: ai),
+    );
+    if (saved == true && mounted) {
+      setState(() {});
+      messenger.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            ai.isProxyConfigured
+                ? 'Đã lưu địa chỉ máy chủ AI'
+                : 'Đã chuyển về địa chỉ máy chủ AI mặc định',
+          ),
+        ),
+      );
     }
   }
 
@@ -373,8 +397,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         final unitsSummary = prefs.unitsSummary;
         final themeLabel = ThemeCubit.labelForKey(prefs.themeMode);
 
+        final bottomPad = MediaQuery.paddingOf(context).bottom;
         return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          padding: EdgeInsets.fromLTRB(12, 10, 12, bottomPad + 88),
           children: [
             _AccountCard(
               email: auth.currentEmail,
@@ -463,7 +488,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const Divider(height: 1),
                   _MenuRow(
                     icon: Icons.flag_rounded,
-                    iconColor: const Color(0xFF00C853),
+                    iconColor: AppTheme.primaryColor,
                     title: 'Mục tiêu',
                     subtitle: 'Bước chân, phút vận động và calo hằng ngày',
                     trailingText: stepsSummary,
@@ -572,17 +597,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
             Card(
-              child: _MenuRow(
-                icon: Icons.system_update_rounded,
-                iconColor: const Color(0xFF00C853),
-                title: 'Kiểm tra cập nhật',
-                subtitle: 'Tải bản mới nhất từ GitHub Releases',
-                trailingText: _checkingUpdate
-                    ? 'Đang kiểm tra...'
-                    : (_versionLabel == null
-                          ? null
-                          : AppUpdateService.displayVersion(_versionLabel!)),
-                onTap: _checkForUpdate,
+              child: Column(
+                children: [
+                  if (kDebugMode) ...[
+                    _MenuRow(
+                      icon: Icons.auto_awesome_rounded,
+                      iconColor: AppTheme.primaryColor,
+                      title: 'Trợ lý thực đơn AI (Debug)',
+                      subtitle: 'Dán URL Cloudflare Worker để test cục bộ',
+                      trailingText: deps.aiFoodAdvisor.isProxyConfigured
+                          ? 'Đã kết nối'
+                          : 'Chưa cấu hình',
+                      onTap: _configureAiProxy,
+                    ),
+                    const Divider(height: 1),
+                  ],
+                  _MenuRow(
+                    icon: Icons.system_update_rounded,
+                    iconColor: AppTheme.secondaryColor,
+                    title: 'Kiểm tra cập nhật',
+                    subtitle: 'Tải bản mới nhất từ GitHub Releases',
+                    trailingText: _checkingUpdate
+                        ? 'Đang kiểm tra...'
+                        : (_versionLabel == null
+                              ? null
+                              : AppUpdateService.displayVersion(
+                                  _versionLabel!,
+                                )),
+                    onTap: _checkForUpdate,
+                  ),
+                ],
               ),
             ),
             // Keep reference to primaryText so unused warning never triggers
@@ -653,7 +697,7 @@ class _AccountCard extends StatelessWidget {
                 ),
                 child: CircleAvatar(
                   radius: 28,
-                  backgroundColor: const Color(0xFF00C853),
+                  backgroundColor: AppTheme.primaryColor,
                   foregroundImage: (photo != null && photo.isNotEmpty)
                       ? NetworkImage(photo)
                       : null,
@@ -1088,6 +1132,93 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
         TextButton(
           onPressed: _busy ? null : _submit,
           child: const Text('Đổi mật khẩu'),
+        ),
+      ],
+    );
+  }
+}
+
+class _AiProxyConfigDialog extends StatefulWidget {
+  const _AiProxyConfigDialog({required this.ai});
+
+  final AiFoodAdvisorService ai;
+
+  @override
+  State<_AiProxyConfigDialog> createState() => _AiProxyConfigDialogState();
+}
+
+class _AiProxyConfigDialogState extends State<_AiProxyConfigDialog> {
+  late final TextEditingController _ctrl = TextEditingController(
+    text: widget.ai.effectiveProxyUrl,
+  );
+  String? _errorText;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _errorText = null;
+    });
+    final err = await widget.ai.setCustomProxyUrl(_ctrl.text);
+    if (!mounted) return;
+    if (err != null) {
+      setState(() {
+        _saving = false;
+        _errorText = err;
+      });
+      return;
+    }
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Máy chủ AI thực đơn'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Nhập địa chỉ Cloudflare Worker (https://...workers.dev) để kích hoạt Trợ lý thực đơn AI. Để trống sẽ dùng địa chỉ mặc định của bản phát hành.',
+              style: TextStyle(
+                fontSize: 13.5,
+                color: AppTheme.secondaryTextColor(context),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _ctrl,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _save(),
+              decoration: InputDecoration(
+                hintText: 'https://suc-khoe-ai-nutrition....workers.dev',
+                errorText: _errorText,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Hủy'),
+        ),
+        TextButton(
+          onPressed: _saving ? null : _save,
+          child: const Text(
+            'Lưu',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
         ),
       ],
     );

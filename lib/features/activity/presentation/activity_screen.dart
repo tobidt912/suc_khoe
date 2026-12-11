@@ -9,6 +9,7 @@ import '../../../shared/widgets/common_widgets.dart';
 import '../../../shared/widgets/fade_slide_in.dart';
 import '../../gamification/gamification.dart';
 import '../../nutrition/nutrition.dart';
+import '../../records/presentation/chart_axis_helper.dart';
 import '../data/daily_activity.dart';
 import '../domain/activity_cubit.dart';
 import '../tracking/step_tracking_provider.dart';
@@ -44,8 +45,9 @@ class ActivityScreen extends StatelessWidget {
             }
             final s = state as ActivityLoaded;
             final a = s.todayActivity;
+            final bottomPad = MediaQuery.paddingOf(context).bottom;
             return ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+              padding: EdgeInsets.fromLTRB(12, 6, 12, bottomPad + 88),
               children: FadeSlideIn.stagger([
                 const SectionTitle('Hôm nay'),
                 RealtimeActivityCard(
@@ -57,7 +59,6 @@ class ActivityScreen extends StatelessWidget {
                 _StepsChart(week: s.weekActivities),
                 const SectionTitle('Calo 7 ngày'),
                 _CaloriesChart(week: s.weekActivities),
-                const MealSuggestionSection(),
                 SectionTitle(
                   'Bữa ăn hôm nay',
                   trailing: TextButton.icon(
@@ -141,14 +142,58 @@ class ActivityScreen extends StatelessWidget {
   void _showAddMeal(BuildContext context) => showAddMealSheet(context);
 }
 
-Widget _dayLabel(double value, TitleMeta meta, List<DateTime> days) {
+Widget _dayLabel(
+  BuildContext context,
+  double value,
+  TitleMeta meta,
+  List<DateTime> days,
+) {
   final i = value.toInt();
   if (i < 0 || i >= days.length) return const SizedBox.shrink();
   return SideTitleWidget(
     meta: meta,
+    space: 6,
     child: Text(
       shortDateFormat.format(days[i]),
-      style: const TextStyle(fontSize: 12),
+      maxLines: 1,
+      softWrap: false,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w500,
+        color: AppTheme.secondaryTextColor(context),
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    ),
+  );
+}
+
+Widget _yAxisLabel(
+  BuildContext context,
+  double value,
+  TitleMeta meta,
+  ChartYAxisSpec spec,
+) {
+  if (!ChartAxisHelper.shouldShowTick(
+    value: value,
+    min: spec.minY,
+    max: spec.maxY,
+    interval: spec.interval,
+  )) {
+    return const SizedBox.shrink();
+  }
+  return SideTitleWidget(
+    meta: meta,
+    space: 6,
+    child: Text(
+      ChartAxisHelper.formatNumber(value, compactThousands: true),
+      maxLines: 1,
+      softWrap: false,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w500,
+        color: AppTheme.secondaryTextColor(context),
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
     ),
   );
 }
@@ -172,19 +217,43 @@ class _StepsChart extends StatelessWidget {
       return const Card(
         child: Padding(
           padding: EdgeInsets.all(16),
-          child: Text('Chưa có dữ liệu', style: TextStyle(fontSize: 18)),
+          child: Text('Chưa có dữ liệu', style: TextStyle(fontSize: 16)),
         ),
       );
     }
+    final isDark = AppTheme.isDark(context);
+    final borderColor = AppTheme.cardBorderColor(context);
+    final yAxis = ChartAxisHelper.computeNiceYAxis(
+      effectiveWeek.map((e) => e.steps.toDouble()).toList(),
+      targetTicks: 4,
+      startAtZero: true,
+    );
     return Card(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 16, 16, 8),
+        padding: const EdgeInsets.fromLTRB(8, 18, 16, 10),
         child: SizedBox(
-          height: 200,
+          height: 196,
           child: BarChart(
             duration: const Duration(milliseconds: 350),
             curve: Curves.easeOutCubic,
             BarChartData(
+              minY: yAxis.minY,
+              maxY: yAxis.maxY,
+              gridData: FlGridData(
+                show: true,
+                drawVerticalLine: false,
+                horizontalInterval: yAxis.interval,
+                getDrawingHorizontalLine: (_) => FlLine(
+                  color: borderColor.withValues(alpha: isDark ? 0.55 : 0.75),
+                  strokeWidth: 0.8,
+                ),
+              ),
+              borderData: FlBorderData(
+                show: true,
+                border: Border(
+                  bottom: BorderSide(color: borderColor, width: 1),
+                ),
+              ),
               barGroups: [
                 for (var i = 0; i < effectiveWeek.length; i++)
                   BarChartGroupData(
@@ -192,9 +261,11 @@ class _StepsChart extends StatelessWidget {
                     barRods: [
                       BarChartRodData(
                         toY: effectiveWeek[i].steps.toDouble(),
-                        color: const Color(0xFF00C853),
-                        width: 18,
-                        borderRadius: BorderRadius.circular(4),
+                        color: AppTheme.primaryColor,
+                        width: 16,
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(6),
+                        ),
                       ),
                     ],
                   ),
@@ -206,13 +277,20 @@ class _StepsChart extends StatelessWidget {
                 rightTitles: const AxisTitles(
                   sideTitles: SideTitles(showTitles: false),
                 ),
-                leftTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: true, reservedSize: 44),
+                leftTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: 40,
+                    interval: yAxis.interval,
+                    getTitlesWidget: (v, m) =>
+                        _yAxisLabel(context, v, m, yAxis),
+                  ),
                 ),
                 bottomTitles: AxisTitles(
                   sideTitles: SideTitles(
                     showTitles: true,
-                    getTitlesWidget: (v, m) => _dayLabel(v, m, days),
+                    reservedSize: 26,
+                    getTitlesWidget: (v, m) => _dayLabel(context, v, m, days),
                   ),
                 ),
               ),
@@ -247,36 +325,71 @@ class _CaloriesChart extends StatelessWidget {
       return const Card(
         child: Padding(
           padding: EdgeInsets.all(16),
-          child: Text('Chưa có dữ liệu', style: TextStyle(fontSize: 18)),
+          child: Text('Chưa có dữ liệu', style: TextStyle(fontSize: 16)),
         ),
       );
     }
+    final isDark = AppTheme.isDark(context);
+    final borderColor = AppTheme.cardBorderColor(context);
+    final secondaryText = AppTheme.secondaryTextColor(context);
+    final yAxis = ChartAxisHelper.computeNiceYAxis(
+      [
+        for (final e in effectiveWeek) ...[e.caloriesEaten, e.caloriesBurned],
+      ],
+      targetTicks: 4,
+      startAtZero: true,
+    );
     return Card(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 16, 16, 8),
+        padding: const EdgeInsets.fromLTRB(8, 18, 16, 12),
         child: Column(
           children: [
             SizedBox(
-              height: 200,
+              height: 196,
               child: BarChart(
                 duration: const Duration(milliseconds: 350),
                 curve: Curves.easeOutCubic,
                 BarChartData(
+                  minY: yAxis.minY,
+                  maxY: yAxis.maxY,
+                  gridData: FlGridData(
+                    show: true,
+                    drawVerticalLine: false,
+                    horizontalInterval: yAxis.interval,
+                    getDrawingHorizontalLine: (_) => FlLine(
+                      color: borderColor.withValues(
+                        alpha: isDark ? 0.55 : 0.75,
+                      ),
+                      strokeWidth: 0.8,
+                    ),
+                  ),
+                  borderData: FlBorderData(
+                    show: true,
+                    border: Border(
+                      bottom: BorderSide(color: borderColor, width: 1),
+                    ),
+                  ),
                   barGroups: [
                     for (var i = 0; i < effectiveWeek.length; i++)
                       BarChartGroupData(
                         x: i,
-                        barsSpace: 2,
+                        barsSpace: 3,
                         barRods: [
                           BarChartRodData(
                             toY: effectiveWeek[i].caloriesEaten,
-                            color: const Color(0xFFF57C00),
+                            color: const Color(0xFFEA580C),
                             width: 9,
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(4),
+                            ),
                           ),
                           BarChartRodData(
                             toY: effectiveWeek[i].caloriesBurned,
-                            color: const Color(0xFF2979FF),
+                            color: const Color(0xFF2563EB),
                             width: 9,
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(4),
+                            ),
                           ),
                         ],
                       ),
@@ -288,30 +401,58 @@ class _CaloriesChart extends StatelessWidget {
                     rightTitles: const AxisTitles(
                       sideTitles: SideTitles(showTitles: false),
                     ),
-                    leftTitles: const AxisTitles(
+                    leftTitles: AxisTitles(
                       sideTitles: SideTitles(
                         showTitles: true,
-                        reservedSize: 44,
+                        reservedSize: 40,
+                        interval: yAxis.interval,
+                        getTitlesWidget: (v, m) =>
+                            _yAxisLabel(context, v, m, yAxis),
                       ),
                     ),
                     bottomTitles: AxisTitles(
                       sideTitles: SideTitles(
                         showTitles: true,
-                        getTitlesWidget: (v, m) => _dayLabel(v, m, days),
+                        reservedSize: 26,
+                        getTitlesWidget: (v, m) =>
+                            _dayLabel(context, v, m, days),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 8),
-            const Row(
+            const SizedBox(height: 10),
+            Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.square_rounded, color: Color(0xFFF57C00), size: 16),
-                Text(' Ăn vào   ', style: TextStyle(fontSize: 14)),
-                Icon(Icons.square_rounded, color: Color(0xFF2979FF), size: 16),
-                Text(' Tiêu hao (ước tính)', style: TextStyle(fontSize: 14)),
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFEA580C),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Ăn vào',
+                  style: TextStyle(fontSize: 13, color: secondaryText),
+                ),
+                const SizedBox(width: 16),
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF2563EB),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Tiêu hao (ước tính)',
+                  style: TextStyle(fontSize: 13, color: secondaryText),
+                ),
               ],
             ),
           ],

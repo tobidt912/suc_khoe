@@ -33,8 +33,9 @@ class AlertsScreen extends StatelessWidget {
             icon: Icons.notifications_none_rounded,
           );
         }
+        final bottomPad = MediaQuery.paddingOf(context).bottom;
         return ListView.builder(
-          padding: const EdgeInsets.all(12),
+          padding: EdgeInsets.fromLTRB(12, 8, 12, bottomPad + 88),
           itemCount: alerts.length,
           itemBuilder: (context, i) {
             final a = alerts[i];
@@ -47,12 +48,12 @@ class AlertsScreen extends StatelessWidget {
 
             return Card(
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: BorderRadius.circular(18),
                 side: BorderSide(
                   color: a.isRead
                       ? AppTheme.cardBorderColor(context)
-                      : activeColor,
-                  width: a.isRead ? 1 : 2,
+                      : activeColor.withValues(alpha: 0.75),
+                  width: a.isRead ? 1 : 1.5,
                 ),
               ),
               child: ListTile(

@@ -93,16 +93,19 @@ class SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final accent = AppTheme.accentTextColor(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+      padding: const EdgeInsets.fromLTRB(2, 16, 2, 8),
       child: Row(
         children: [
           Expanded(
             child: Text(
               text,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.2,
+              style: TextStyle(
+                fontSize: 17.5,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.primaryTextColor(context),
+                letterSpacing: -0.1,
               ),
             ),
           ),
@@ -110,26 +113,26 @@ class SectionTitle extends StatelessWidget {
             trailing!
           else if (actionText != null && onActionTap != null)
             InkWell(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(10),
               onTap: onActionTap,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       actionText!,
-                      style: const TextStyle(
-                        fontSize: 15,
+                      style: TextStyle(
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
-                        color: AppTheme.primaryColor,
+                        color: accent,
                       ),
                     ),
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.arrow_forward_rounded,
+                    const SizedBox(width: 3),
+                    Icon(
+                      Icons.chevron_right_rounded,
                       size: 18,
-                      color: AppTheme.primaryColor,
+                      color: accent,
                     ),
                   ],
                 ),

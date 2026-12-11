@@ -10,6 +10,7 @@ import '../features/alerts/domain/alert_cubit.dart';
 import '../features/auth/domain/auth_cubit.dart';
 import '../features/auth/presentation/auth_gate.dart';
 import '../features/gamification/gamification.dart';
+import '../features/nutrition/data/ai_food_advisor_service.dart';
 import '../features/nutrition/data/food_suggestion_service.dart';
 import '../features/recommendations/domain/recommendation_cubit.dart';
 import '../features/records/domain/record_cubit.dart';
@@ -204,6 +205,12 @@ class _SucKhoeAppState extends State<SucKhoeApp> {
         Provider<FoodSuggestionService?>.value(
           value: widget.deps.foodSuggestions,
         ),
+        Provider<AiFoodAdvisorService>.value(
+          value: widget.deps.aiFoodAdvisor,
+        ),
+        Provider<AiFoodAdvisorService?>.value(
+          value: widget.deps.aiFoodAdvisor,
+        ),
       ],
       child: MultiBlocProvider(
         providers: [
@@ -223,6 +230,12 @@ class _SucKhoeAppState extends State<SucKhoeApp> {
               theme: AppTheme.lightTheme,
               darkTheme: AppTheme.darkTheme,
               themeMode: themeMode,
+              builder: (context, child) => AnnotatedRegion(
+                value: AppTheme.systemOverlayStyle(
+                  Theme.of(context).brightness,
+                ),
+                child: child ?? const SizedBox.shrink(),
+              ),
               home: const AuthGate(),
             );
           },

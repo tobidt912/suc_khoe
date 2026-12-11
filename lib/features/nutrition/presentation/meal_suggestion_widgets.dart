@@ -14,6 +14,7 @@ import '../../activity/domain/activity_cubit.dart';
 import '../../records/domain/record_cubit.dart';
 import '../data/food_suggestion.dart';
 import '../data/food_suggestion_service.dart';
+import 'ai_nutrition_chat_screen.dart';
 import 'food_suggestion_sheet.dart';
 
 /// Khởi tạo hoặc lấy [FoodSuggestionService] từ tham số truyền vào, Provider,
@@ -172,9 +173,9 @@ class _MealSuggestionTileState extends State<MealSuggestionTile> {
         ? const Color(0xFFFFB74D)
         : const Color(0xFFE65100);
     final chipBg = AppTheme.primaryColor.withValues(
-      alpha: isDark ? 0.22 : 0.12,
+      alpha: isDark ? 0.18 : 0.10,
     );
-    final chipText = isDark ? const Color(0xFF69F0AE) : const Color(0xFF008E46);
+    final chipText = AppTheme.accentTextColor(context);
 
     final badges = food.benefitBadges.take(widget.compact ? 2 : 3).toList();
 
@@ -183,22 +184,13 @@ class _MealSuggestionTileState extends State<MealSuggestionTile> {
         color: widget.compact
             ? AppTheme.subtleSurfaceColor(context)
             : AppTheme.cardBg(context),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: AppTheme.cardBorderColor(context),
-          width: 1.2,
+          width: 1,
         ),
-        boxShadow: (isDark || widget.compact)
-            ? const []
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.025),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
       ),
-      padding: EdgeInsets.all(widget.compact ? 14 : 16),
+      padding: EdgeInsets.all(widget.compact ? 14 : 15),
       child: Column(
         mainAxisSize: widget.compact ? MainAxisSize.max : MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -417,11 +409,9 @@ class _SlotPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final activeBg = AppTheme.primaryColor.withValues(
-      alpha: isDark ? 0.24 : 0.14,
+      alpha: isDark ? 0.20 : 0.12,
     );
-    final activeText = isDark
-        ? const Color(0xFF69F0AE)
-        : const Color(0xFF008E46);
+    final activeText = AppTheme.accentTextColor(context);
 
     return Material(
       color: selected ? activeBg : subtleBg,
@@ -612,96 +602,118 @@ class _MealSuggestionCompactCardState extends State<MealSuggestionCompactCard>
     );
   }
 
+  void _handleAskAi() {
+    openAiNutritionChat(
+      context,
+      mealType: selectedMealType,
+      onQuickLogMeal: widget.onQuickLogMeal,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = AppTheme.isDark(context);
     final primaryText = AppTheme.primaryTextColor(context);
     final secondaryText = AppTheme.secondaryTextColor(context);
-    const headerAccent = Color(0xFFFB8C00);
+    final accentText = AppTheme.accentTextColor(context);
+    const headerAccent = Color(0xFFEA580C);
     final summaryBg = AppTheme.primaryColor.withValues(
-      alpha: isDark ? 0.18 : 0.10,
+      alpha: isDark ? 0.14 : 0.08,
     );
-    final summaryText = isDark
-        ? const Color(0xFF69F0AE)
-        : const Color(0xFF007A3D);
 
     final items = result?.items ?? const <FoodSuggestion>[];
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      padding: const EdgeInsets.all(18),
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppTheme.cardBg(context),
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(
           color: AppTheme.cardBorderColor(context),
-          width: 1.2,
+          width: 1,
         ),
-        boxShadow: isDark
-            ? const []
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.025),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header: Icon + "Gợi ý bữa ăn" + "Xem thêm ->"
+          // Header: Icon + "Gợi ý bữa ăn" + nút "Hỏi AI"
           Row(
             children: [
               Container(
-                width: 42,
-                height: 42,
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(
-                  color: headerAccent.withValues(alpha: isDark ? 0.22 : 0.14),
-                  shape: BoxShape.circle,
+                  color: headerAccent.withValues(alpha: isDark ? 0.18 : 0.10),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Center(
                   child: FaIcon(
                     FontAwesomeIcons.bowlFood,
                     color: headerAccent,
-                    size: 19,
+                    size: 17,
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   'Gợi ý bữa ăn',
                   style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
                     color: primaryText,
                   ),
                 ),
               ),
-              InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: _handleSeeAll,
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Xem thêm',
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.primaryColor,
+              Material(
+                color: AppTheme.primaryColor.withValues(
+                  alpha: isDark ? 0.20 : 0.12,
+                ),
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: _handleAskAi,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.auto_awesome_rounded,
+                          size: 15,
+                          color: accentText,
                         ),
-                      ),
-                      SizedBox(width: 4),
-                      Icon(
-                        Icons.arrow_forward_rounded,
-                        size: 17,
-                        color: AppTheme.primaryColor,
-                      ),
-                    ],
+                        const SizedBox(width: 4),
+                        Text(
+                          'Hỏi AI',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: accentText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: _handleSeeAll,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 6,
+                  ),
+                  child: Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: secondaryText,
                   ),
                 ),
               ),
@@ -731,9 +743,9 @@ class _MealSuggestionCompactCardState extends State<MealSuggestionCompactCard>
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: summaryText,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: accentText,
                 ),
               ),
             ),
@@ -820,11 +832,9 @@ class _MealSuggestionSectionState extends State<MealSuggestionSection>
     final isDark = AppTheme.isDark(context);
     final secondaryText = AppTheme.secondaryTextColor(context);
     final bannerBg = AppTheme.primaryColor.withValues(
-      alpha: isDark ? 0.18 : 0.10,
+      alpha: isDark ? 0.14 : 0.08,
     );
-    final bannerText = isDark
-        ? const Color(0xFF69F0AE)
-        : const Color(0xFF007A3D);
+    final bannerText = AppTheme.accentTextColor(context);
 
     final items = result?.items ?? const <FoodSuggestion>[];
     final flags = result?.flags ?? const <HealthFlag>{};
@@ -835,11 +845,44 @@ class _MealSuggestionSectionState extends State<MealSuggestionSection>
         if (widget.showSectionTitle)
           SectionTitle(
             'Gợi ý thực đơn cho bạn',
-            actionText: 'Tất cả',
-            onActionTap: () => showFoodSuggestionSheet(
-              context,
-              mealType: selectedMealType,
-              service: _service,
+            trailing: Material(
+              color: AppTheme.primaryColor.withValues(
+                alpha: isDark ? 0.20 : 0.12,
+              ),
+              borderRadius: BorderRadius.circular(10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => openAiNutritionChat(
+                  context,
+                  mealType: selectedMealType,
+                  onQuickLogMeal: widget.onQuickLogMeal,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 15,
+                        color: bannerText,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        'Hỏi AI thực đơn',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: bannerText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
 
@@ -849,10 +892,10 @@ class _MealSuggestionSectionState extends State<MealSuggestionSection>
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: AppTheme.cardBg(context),
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(
               color: AppTheme.cardBorderColor(context),
-              width: 1.2,
+              width: 1,
             ),
           ),
           child: Column(

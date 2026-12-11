@@ -85,21 +85,12 @@ class RealtimeActivityCard extends StatelessWidget {
     final strideCm = (tracking.strideM * 100).round();
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      padding: const EdgeInsets.all(18),
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppTheme.cardBg(context),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppTheme.cardBorderColor(context), width: 1.2),
-        boxShadow: isDark
-            ? const []
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.03),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.cardBorderColor(context), width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -165,11 +156,14 @@ class RealtimeActivityCard extends StatelessWidget {
                           Text(
                             _formatInt(animatedSteps.round()),
                             style: TextStyle(
-                              fontSize: 32,
-                              fontWeight: FontWeight.w800,
+                              fontSize: 30,
+                              fontWeight: FontWeight.w700,
                               color: primaryText,
                               height: 1.1,
-                              letterSpacing: -0.5,
+                              letterSpacing: -0.3,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
                           Padding(
@@ -221,11 +215,9 @@ class RealtimeActivityCard extends StatelessWidget {
                 child: Text(
                   '$stepPercent%',
                   style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: isDark
-                        ? const Color(0xFF69F0AE)
-                        : const Color(0xFF008E46),
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.accentTextColor(context),
                   ),
                 ),
               ),
@@ -261,7 +253,7 @@ class RealtimeActivityCard extends StatelessWidget {
               Expanded(
                 child: _MetricMiniTile(
                   icon: FontAwesomeIcons.stopwatch,
-                  iconColor: const Color(0xFF00C853),
+                  iconColor: AppTheme.primaryColor,
                   value: '$effectiveMinutes phút',
                   label: 'Vận động',
                   subLabel: minutesSubtext,

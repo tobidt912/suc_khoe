@@ -1,0 +1,16 @@
+name = "suc-khoe-ai-nutrition"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+FIREBASE_PROJECT_ID = "suc-khoe-tai-nha"
+GEMINI_PRIMARY_MODEL = "gemini-3.8-flash"
+GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite"
+DAILY_LIMIT_PER_USER = "25"
+
+# Tùy chọn (nên bật khi có nhiều người dùng để đếm giới hạn toàn cầu thay vì theo RAM từng node):
+# 1. Chạy: npx wrangler kv namespace create RATE_LIMIT_KV
+# 2. Bỏ comment 3 dòng dưới và dán id vừa tạo:
+# [[kv_namespaces]]
+# binding = "RATE_LIMIT_KV"
+# id = "YOUR_KV_NAMESPACE_ID"

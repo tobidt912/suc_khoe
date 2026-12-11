@@ -60,6 +60,17 @@ class AuthService {
 
   String? get currentPhotoUrl => _auth?.currentUser?.photoURL;
 
+  /// Lấy Firebase ID Token hiện tại để xác thực với proxy AI (null nếu dùng Local/chưa đăng nhập).
+  Future<String?> getIdToken({bool forceRefresh = false}) async {
+    final user = _auth?.currentUser;
+    if (user == null) return null;
+    try {
+      return await user.getIdToken(forceRefresh);
+    } catch (_) {
+      return null;
+    }
+  }
+
   String _deviceId() {
     var id = _meta.get(_deviceIdKey) as String?;
     if (id == null) {

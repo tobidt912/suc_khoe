@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../../../app/app_dependencies.dart';
+import '../../../app/theme/app_theme.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../core/utils/units_utils.dart';
 import '../../../core/utils/user_prefs.dart';
+import '../../../shared/widgets/clean_controls.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../../../shared/widgets/fade_slide_in.dart';
+import '../../../shared/widgets/metric_card.dart';
 import '../data/health_record.dart';
 import '../domain/record_cubit.dart';
 import 'charts_screen.dart';
@@ -20,6 +24,7 @@ class HistoryScreen extends StatefulWidget {
 }
 
 class _HistoryScreenState extends State<HistoryScreen> {
+  int _tabIndex = 0;
   HealthMetricType? _type;
   int _rangeDays = 0; // 0 = tất cả, 1 = ngày, 7 = tuần, 30 = tháng
 
@@ -36,27 +41,26 @@ class _HistoryScreenState extends State<HistoryScreen> {
     return ValueListenableBuilder(
       valueListenable: prefs.listenable,
       builder: (context, box, child) {
-        return DefaultTabController(
-          length: 2,
-          child: Column(
-            children: [
-              const TabBar(
-                labelStyle: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                ),
-                tabs: [
-                  Tab(text: 'Danh sách'),
-                  Tab(text: 'Biểu đồ'),
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+              child: CleanSegmentedControl<int>(
+                options: const [
+                  CleanOption(value: 0, label: 'Danh sách'),
+                  CleanOption(value: 1, label: 'Biểu đồ'),
                 ],
+                selected: _tabIndex,
+                onSelected: (i) => setState(() => _tabIndex = i),
               ),
-              Expanded(
-                child: TabBarView(
-                  children: [_buildList(context, prefs), const ChartsScreen()],
-                ),
+            ),
+            Expanded(
+              child: IndexedStack(
+                index: _tabIndex,
+                children: [_buildList(context, prefs), const ChartsScreen()],
               ),
-            ],
-          ),
+            ),
+          ],
         );
       },
     );
@@ -65,60 +69,38 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Widget _buildList(BuildContext context, UserPrefs prefs) {
     return Column(
       children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-          child: Row(
-            children: [
-              ChoiceChip(
-                label: const Text('Tất cả', style: TextStyle(fontSize: 16)),
-                selected: _type == null,
-                onSelected: (_) {
-                  setState(() => _type = null);
-                  _reload();
-                },
-              ),
-              ...HealthMetricType.values.map(
-                (t) => Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: ChoiceChip(
-                    label: Text(t.label, style: const TextStyle(fontSize: 16)),
-                    selected: _type == t,
-                    onSelected: (_) {
-                      setState(() => _type = t);
-                      _reload();
-                    },
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
+        const SizedBox(height: 10),
+        CleanFilterBar<HealthMetricType?>(
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
-            children: [
-              for (final e in const {
-                0: 'Tất cả',
-                1: 'Hôm nay',
-                7: '7 ngày',
-                30: '30 ngày',
-              }.entries)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(e.value, style: const TextStyle(fontSize: 16)),
-                    selected: _rangeDays == e.key,
-                    onSelected: (_) {
-                      setState(() => _rangeDays = e.key);
-                      _reload();
-                    },
-                  ),
-                ),
-            ],
-          ),
+          options: [
+            const CleanOption<HealthMetricType?>(value: null, label: 'Tất cả'),
+            for (final t in HealthMetricType.values)
+              CleanOption<HealthMetricType?>(value: t, label: t.label),
+          ],
+          selected: _type,
+          onSelected: (t) {
+            if (_type == t) return;
+            setState(() => _type = t);
+            _reload();
+          },
         ),
+        const SizedBox(height: 8),
+        CleanFilterBar<int>(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          options: const [
+            CleanOption(value: 0, label: 'Tất cả'),
+            CleanOption(value: 1, label: 'Hôm nay'),
+            CleanOption(value: 7, label: '7 ngày'),
+            CleanOption(value: 30, label: '30 ngày'),
+          ],
+          selected: _rangeDays,
+          onSelected: (d) {
+            if (_rangeDays == d) return;
+            setState(() => _rangeDays = d);
+            _reload();
+          },
+        ),
+        const SizedBox(height: 6),
         Expanded(
           child: BlocBuilder<RecordCubit, RecordState>(
             builder: (context, state) {
@@ -132,8 +114,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
               if (records.isEmpty) {
                 return const EmptyState(icon: Icons.history_rounded);
               }
+              final bottomPad = MediaQuery.paddingOf(context).bottom;
               return ListView.builder(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+                padding: EdgeInsets.fromLTRB(12, 6, 12, bottomPad + 88),
                 itemCount: records.length,
                 itemBuilder: (context, i) => FadeSlideIn(
                   index: i,
@@ -156,29 +139,79 @@ class _RecordTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = AppTheme.isDark(context);
+    final primaryText = AppTheme.primaryTextColor(context);
+    final secondaryText = AppTheme.secondaryTextColor(context);
     final t = record.type;
+    final accent = MetricCard.colorFor(t);
     final value = UnitsUtils.formatRecordDisplay(record, prefs);
     final sourceLabel = switch (record.source) {
       'ocr' => 'Quét ảnh',
       'sensor' => 'Cảm biến',
       _ => 'Nhập tay',
     };
-    return Card(
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      decoration: BoxDecoration(
+        color: AppTheme.cardBg(context),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.cardBorderColor(context), width: 1),
+      ),
       child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        title: Text(
-          '${t.label}: $value',
-          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        leading: Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: isDark ? 0.18 : 0.10),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Center(
+            child: FaIcon(MetricCard.faIconFor(t), color: accent, size: 17),
+          ),
         ),
-        subtitle: Text(
-          '${dateTimeFormat.format(record.measuredAt)} • $sourceLabel'
-          '${record.note != null ? '\n${record.note}' : ''}',
-          style: const TextStyle(fontSize: 15),
+        title: Row(
+          children: [
+            Flexible(
+              child: Text(
+                t.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  color: secondaryText,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 16.5,
+                fontWeight: FontWeight.w700,
+                color: primaryText,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: Text(
+            '${dateTimeFormat.format(record.measuredAt)} · $sourceLabel'
+            '${record.note != null ? '\n${record.note}' : ''}',
+            style: TextStyle(fontSize: 13, color: secondaryText),
+          ),
         ),
         isThreeLine: record.note != null,
         trailing: IconButton(
           tooltip: 'Xóa',
-          icon: const Icon(Icons.delete_outline_rounded, size: 28),
+          icon: Icon(
+            Icons.delete_outline_rounded,
+            size: 21,
+            color: secondaryText,
+          ),
           onPressed: () async {
             final cubit = context.read<RecordCubit>();
             final ok = await showDialog<bool>(

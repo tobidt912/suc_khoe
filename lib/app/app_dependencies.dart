@@ -14,6 +14,7 @@ import '../features/alerts/data/threshold.dart';
 import '../features/alerts/data/threshold_service.dart';
 import '../features/auth/data/auth_service.dart';
 import '../features/gamification/gamification.dart';
+import '../features/nutrition/data/ai_food_advisor_service.dart';
 import '../features/nutrition/data/food_suggestion_service.dart';
 import '../features/recommendations/data/recommendation.dart';
 import '../features/recommendations/data/recommendation_service.dart';
@@ -38,6 +39,7 @@ class AppDependencies {
     required this.activitiesBox,
     required this.mealsBox,
     required this.foodSuggestions,
+    required this.aiFoodAdvisor,
     required this.gamification,
     required this.updates,
   });
@@ -60,6 +62,9 @@ class AppDependencies {
 
   /// Đề xuất món ăn Việt theo calo còn lại, BMI, huyết áp, đường huyết.
   final FoodSuggestionService foodSuggestions;
+
+  /// Trợ lý thực đơn AI (Gemini qua Cloudflare Worker Proxy, fallback ngoại tuyến).
+  final AiFoodAdvisorService aiFoodAdvisor;
 
   /// Lưu thử thách & huy chương (JSON trong box `meta`, khóa `gam_*_<uid>`).
   final GamificationService gamification;
@@ -110,6 +115,19 @@ class AppDependencies {
     );
     records.recommendations = recommendations;
 
+    final foodSuggestions = FoodSuggestionService(
+      records: records,
+      meals: meals,
+      prefs: prefs,
+      heightCm: () => recommendations.heightCm,
+      thresholds: thresholds,
+    );
+    final aiFoodAdvisor = AiFoodAdvisorService(
+      offlineService: foodSuggestions,
+      metaBox: meta,
+      auth: auth,
+    );
+
     return AppDependencies._(
       metaBox: meta,
       prefs: prefs,
@@ -132,13 +150,8 @@ class AppDependencies {
       ),
       activitiesBox: activitiesBox,
       mealsBox: mealsBox,
-      foodSuggestions: FoodSuggestionService(
-        records: records,
-        meals: meals,
-        prefs: prefs,
-        heightCm: () => recommendations.heightCm,
-        thresholds: thresholds,
-      ),
+      foodSuggestions: foodSuggestions,
+      aiFoodAdvisor: aiFoodAdvisor,
       gamification: GamificationService(metaBox: meta),
       updates: AppUpdateService(metaBox: meta),
     );

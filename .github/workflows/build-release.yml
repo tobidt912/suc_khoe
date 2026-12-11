@@ -90,7 +90,14 @@ jobs:
         run: flutter pub get
 
       - name: Build Android Release APK
-        run: flutter build apk --release
+        env:
+          AI_NUTRITION_PROXY_URL: ${{ secrets.AI_NUTRITION_PROXY_URL }}
+        run: |
+          if [ -n "$AI_NUTRITION_PROXY_URL" ]; then
+            flutter build apk --release --dart-define=AI_NUTRITION_PROXY_URL="$AI_NUTRITION_PROXY_URL"
+          else
+            flutter build apk --release
+          fi
 
       - name: Prepare APK output
         run: |
@@ -258,7 +265,14 @@ jobs:
           fi
 
       - name: Build iOS Release (No Codesign)
-        run: flutter build ios --release --no-codesign
+        env:
+          AI_NUTRITION_PROXY_URL: ${{ secrets.AI_NUTRITION_PROXY_URL }}
+        run: |
+          if [ -n "$AI_NUTRITION_PROXY_URL" ]; then
+            flutter build ios --release --no-codesign --dart-define=AI_NUTRITION_PROXY_URL="$AI_NUTRITION_PROXY_URL"
+          else
+            flutter build ios --release --no-codesign
+          fi
 
       - name: Package Unsigned IPA
         run: |

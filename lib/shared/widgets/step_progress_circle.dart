@@ -52,9 +52,9 @@ class StepProgressCircle extends StatefulWidget {
     this.isLoading = false,
   });
 
-  static const Color _stepsColor = Color(0xFF00C853);
-  static const Color _minutesColor = Color(0xFF2979FF);
-  static const Color _caloriesColor = Color(0xFFFF4081);
+  static const Color _stepsColor = AppTheme.primaryColor;
+  static const Color _minutesColor = Color(0xFF2563EB);
+  static const Color _caloriesColor = Color(0xFFE11D48);
 
   @override
   State<StepProgressCircle> createState() => _StepProgressCircleState();
@@ -222,28 +222,19 @@ class _StepProgressCircleState extends State<StepProgressCircle>
         widget.walkingStatus != null || widget.gpsStatus != null;
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 6),
+      margin: const EdgeInsets.symmetric(vertical: 5),
       decoration: BoxDecoration(
         color: AppTheme.cardBg(context),
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: AppTheme.cardBorderColor(context), width: 1.2),
-        boxShadow: isDark
-            ? const []
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 14,
-                  offset: const Offset(0, 5),
-                ),
-              ],
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.cardBorderColor(context), width: 1),
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(26),
+          borderRadius: BorderRadius.circular(18),
           onTap: widget.onTap,
           child: Padding(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(18),
             child: AnimatedBuilder(
               animation: _controller,
               builder: (context, _) {
@@ -500,10 +491,11 @@ class _ActivityStatRow extends StatelessWidget {
                   Text(
                     value,
                     style: TextStyle(
-                      fontSize: isPrimary ? 26 : 20,
-                      fontWeight: FontWeight.w800,
+                      fontSize: isPrimary ? 24 : 19,
+                      fontWeight: FontWeight.w700,
                       color: primaryText,
                       height: 1.15,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                   Padding(

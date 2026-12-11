@@ -1,7 +1,10 @@
 export '../../core/constants/vn_food_catalog.dart';
+export 'data/ai_food_advisor_service.dart';
 export 'data/calorie_calculator.dart';
 export 'data/food_suggestion.dart';
 export 'data/food_suggestion_service.dart';
 export 'presentation/add_meal_sheet.dart';
+export 'presentation/ai_chat_floating_bubble.dart';
+export 'presentation/ai_nutrition_chat_screen.dart';
 export 'presentation/food_suggestion_sheet.dart';
 export 'presentation/meal_suggestion_widgets.dart';

@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -7,6 +9,7 @@ import '../features/activity/tracking/step_tracking_provider.dart';
 import '../features/alerts/domain/alert_cubit.dart';
 import '../features/alerts/presentation/alerts_screen.dart';
 import '../features/gamification/gamification.dart';
+import '../features/nutrition/presentation/ai_chat_floating_bubble.dart';
 import '../features/recommendations/domain/recommendation_cubit.dart';
 import '../features/records/domain/record_cubit.dart';
 import '../features/records/presentation/dashboard_screen.dart';
@@ -106,6 +109,7 @@ class _AppShellState extends State<AppShell> {
       },
       child: GamificationUnlockListener(
         child: Scaffold(
+          extendBody: true,
           appBar: _index == 0
               ? null
               : AppBar(
@@ -113,79 +117,103 @@ class _AppShellState extends State<AppShell> {
                     tooltip: 'Về trang chủ',
                     icon: const Icon(
                       Icons.arrow_back_ios_new_rounded,
-                      size: 20,
+                      size: 19,
                     ),
                     onPressed: () => setTab(0),
                   ),
                   title: Text(_titles[_index]),
                 ),
-        body: IndexedStack(
-          index: _index,
-          children: const [
-            DashboardScreen(),
-            HistoryScreen(),
-            ActivityScreen(),
-            AlertsScreen(),
-            SettingsScreen(),
-          ],
-        ),
-        bottomNavigationBar: BlocBuilder<AlertCubit, AlertState>(
-          builder: (context, alertState) {
-            final unread = alertState is AlertLoaded
-                ? alertState.unreadCount
-                : 0;
-            return BottomNavigationBar(
-              currentIndex: _index,
-              onTap: (i) => setState(() => _index = i),
-              backgroundColor: isDark
-                  ? AppTheme.darkSurfaceColor
-                  : Colors.white,
-              selectedItemColor: const Color(0xFF00C853),
-              unselectedItemColor: isDark
-                  ? AppTheme.darkTextSecondary
-                  : const Color(0xFF8E919A),
-              selectedFontSize: 12,
-              unselectedFontSize: 12,
-              type: BottomNavigationBarType.fixed,
-              items: [
-                const BottomNavigationBarItem(
-                  icon: Icon(Icons.home_outlined),
-                  activeIcon: Icon(Icons.home_rounded),
-                  label: 'Tổng quan',
-                ),
-                const BottomNavigationBarItem(
-                  icon: Icon(Icons.show_chart_rounded),
-                  activeIcon: Icon(Icons.insights_rounded),
-                  label: 'Lịch sử',
-                ),
-                const BottomNavigationBarItem(
-                  icon: Icon(Icons.directions_walk_outlined),
-                  activeIcon: Icon(Icons.directions_walk_rounded),
-                  label: 'Vận động',
-                ),
-                BottomNavigationBarItem(
-                  icon: Badge(
-                    isLabelVisible: unread > 0,
-                    label: Text('$unread'),
-                    child: const Icon(Icons.notifications_none_rounded),
-                  ),
-                  activeIcon: Badge(
-                    isLabelVisible: unread > 0,
-                    label: Text('$unread'),
-                    child: const Icon(Icons.notifications_rounded),
-                  ),
-                  label: 'Cảnh báo',
-                ),
-                const BottomNavigationBarItem(
-                  icon: Icon(Icons.settings_outlined),
-                  activeIcon: Icon(Icons.settings_rounded),
-                  label: 'Cài đặt',
-                ),
+          body: AiChatFloatingOverlay(
+            visible: _index <= 2,
+            bottomInset:
+                kBottomNavigationBarHeight +
+                MediaQuery.paddingOf(context).bottom +
+                12,
+            child: IndexedStack(
+              index: _index,
+              children: const [
+                DashboardScreen(),
+                HistoryScreen(),
+                ActivityScreen(),
+                AlertsScreen(),
+                SettingsScreen(),
               ],
-            );
-          },
+            ),
+          ),
+          bottomNavigationBar: BlocBuilder<AlertCubit, AlertState>(
+            builder: (context, alertState) {
+              final unread = alertState is AlertLoaded
+                  ? alertState.unreadCount
+                  : 0;
+              final navBg = (isDark ? AppTheme.darkSurfaceColor : Colors.white)
+                  .withValues(alpha: isDark ? 0.84 : 0.88);
+              return ClipRect(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: navBg,
+                      border: Border(
+                        top: BorderSide(
+                          color: AppTheme.cardBorderColor(
+                            context,
+                          ).withValues(alpha: isDark ? 0.7 : 0.85),
+                          width: 0.7,
+                        ),
+                      ),
+                    ),
+                    child: BottomNavigationBar(
+                      currentIndex: _index,
+                      onTap: (i) => setState(() => _index = i),
+                      backgroundColor: Colors.transparent,
+                      selectedItemColor: AppTheme.accentTextColor(context),
+                      unselectedItemColor: AppTheme.secondaryTextColor(context),
+                      selectedFontSize: 11,
+                      unselectedFontSize: 11,
+                      elevation: 0,
+                      type: BottomNavigationBarType.fixed,
+                      items: [
+                        const BottomNavigationBarItem(
+                          icon: Icon(Icons.home_outlined),
+                          activeIcon: Icon(Icons.home_rounded),
+                          label: 'Tổng quan',
+                        ),
+                        const BottomNavigationBarItem(
+                          icon: Icon(Icons.show_chart_rounded),
+                          activeIcon: Icon(Icons.insights_rounded),
+                          label: 'Lịch sử',
+                        ),
+                        const BottomNavigationBarItem(
+                          icon: Icon(Icons.directions_walk_outlined),
+                          activeIcon: Icon(Icons.directions_walk_rounded),
+                          label: 'Vận động',
+                        ),
+                        BottomNavigationBarItem(
+                          icon: Badge(
+                            isLabelVisible: unread > 0,
+                            label: Text('$unread'),
+                            child: const Icon(Icons.notifications_none_rounded),
+                          ),
+                          activeIcon: Badge(
+                            isLabelVisible: unread > 0,
+                            label: Text('$unread'),
+                            child: const Icon(Icons.notifications_rounded),
+                          ),
+                          label: 'Cảnh báo',
+                        ),
+                        const BottomNavigationBarItem(
+                          icon: Icon(Icons.settings_outlined),
+                          activeIcon: Icon(Icons.settings_rounded),
+                          label: 'Cài đặt',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
         ),
-      ),
       ),
     );
   }
