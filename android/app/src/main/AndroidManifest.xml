@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Bản release cần khai báo rõ: đồng bộ Firestore và kiểm tra cập nhật qua GitHub Releases. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Cho phép tự tải và mở trình cài đặt gói cập nhật APK trực tiếp trong ứng dụng. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Định vị GPS chỉ dùng khi app đang mở (foreground) để đo quãng đường & lọc đi xe.
          KHÔNG xin ACCESS_BACKGROUND_LOCATION / FOREGROUND_SERVICE_LOCATION. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -38,6 +40,16 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- FileProvider riêng để chia sẻ file APK tải về cho trình cài đặt hệ thống Android. -->
+        <provider
+            android:name=".UpdateFileProvider"
+            android:authorities="${applicationId}.apk_updater.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_file_paths" />
+        </provider>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

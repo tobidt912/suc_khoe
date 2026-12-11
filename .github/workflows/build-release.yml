@@ -86,6 +86,41 @@ jobs:
               print(f"Restored {dest} ({len(data)} bytes)")
           PY
 
+      - name: Restore Android Release Keystore from GitHub Secrets (optional)
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+
+          b64 = "".join(os.environ.get("ANDROID_KEYSTORE_B64", "").split())
+          store_pw = os.environ.get("ANDROID_KEYSTORE_PASSWORD", "").strip()
+          alias = os.environ.get("ANDROID_KEY_ALIAS", "").strip()
+          key_pw = os.environ.get("ANDROID_KEY_PASSWORD", "").strip()
+
+          if b64 and store_pw and alias and key_pw:
+              jks_path = Path("android/app/upload-keystore.jks")
+              jks_path.write_bytes(base64.b64decode(b64))
+              props = (
+                  "storeFile=upload-keystore.jks\n"
+                  f"storePassword={store_pw}\n"
+                  f"keyAlias={alias}\n"
+                  f"keyPassword={key_pw}\n"
+              )
+              Path("android/key.properties").write_text(props, encoding="utf-8")
+              print(f"Restored fixed Android release keystore ({jks_path.stat().st_size} bytes)")
+          else:
+              print(
+                  "::warning::Chưa nạp đủ 4 secrets ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, "
+                  "ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. APK sẽ ký tạm bằng debug key; hãy nạp đủ "
+                  "để người dùng Android cài đè cập nhật không bị xung đột chữ ký."
+              )
+          PY
+
       - name: Install packages
         run: flutter pub get
 

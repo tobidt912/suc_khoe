@@ -1,0 +1,229 @@
+name: Shorebird iOS OTA (Release & Patch)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'patch = đẩy bản vá OTA thẳng lên iPhone đang cài; release = build bản nền IPA tích hợp Shorebird'
+        type: choice
+        default: 'patch'
+        options:
+          - patch
+          - release
+      release_version:
+        description: 'Chỉ dùng cho patch: phiên bản release gốc cần vá (mặc định latest, vd 1.2.1+5)'
+        type: string
+        default: 'latest'
+      allow_native_diffs:
+        description: 'Chỉ dùng cho patch: bỏ qua cảnh báo lệch nhỏ phía native nếu chỉ sửa Dart/UI'
+        type: boolean
+        default: false
+      flutter_version:
+        description: 'Tùy chọn ghim phiên bản Flutter cho Shorebird (để trống = dùng bản mặc định mới nhất)'
+        type: string
+        default: ''
+      macos_runner:
+        description: 'Máy ảo macOS build iOS'
+        type: choice
+        default: 'macos-15-intel'
+        options:
+          - macos-15-intel
+          - macos-26-intel
+          - macos-15
+          - macos-26
+          - macos-latest
+
+concurrency:
+  group: shorebird-ios-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  shorebird-ios:
+    name: Shorebird iOS (${{ inputs.action }})
+    runs-on: ${{ inputs.macos_runner || 'macos-15-intel' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify Shorebird config and token
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          if [ ! -f "shorebird.yaml" ]; then
+            echo "::error::Chưa có file shorebird.yaml ở thư mục gốc repo. Hãy chạy 'shorebird init' 1 lần trên máy rồi commit & push shorebird.yaml (xem docs/SHOREBIRD_AND_KEYSTORE_SETUP.md)."
+            exit 1
+          fi
+          if [ -z "$SHOREBIRD_TOKEN" ]; then
+            echo "::error::Thiếu GitHub Secret SHOREBIRD_TOKEN. Hãy chạy 'shorebird login:ci' và thêm vào Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Select Xcode 26+ (Swift 6.2+ for firebase-ios-sdk 13+)
+        run: |
+          BEST_XCODE=$(python3 - <<'PY'
+          import glob, os, re
+
+          def parse_ver(path):
+              name = os.path.basename(path)
+              low = name.lower()
+              if any(tag in low for tag in ("beta", "rc", "preview")):
+                  return None
+              m = re.match(r"^Xcode_(\d+(?:\.\d+)*)\.app$", name)
+              if not m:
+                  return None
+              return tuple(int(p) for p in m.group(1).split("."))
+
+          cands = []
+          for p in glob.glob("/Applications/Xcode_*.app"):
+              v = parse_ver(p)
+              if v and v[0] >= 26:
+                  cands.append((v, p))
+
+          v26 = [c for c in cands if c[0][0] == 26]
+          chosen = sorted(v26 or cands)[-1][1] if (v26 or cands) else ""
+          print(chosen)
+          PY
+          )
+          if [ -n "$BEST_XCODE" ]; then
+            echo "Switching Xcode to $BEST_XCODE"
+            sudo xcode-select -s "$BEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          swift --version
+
+      - name: Set up Shorebird
+        uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+
+      - name: Restore Firebase config from GitHub Secrets
+        env:
+          FIREBASE_OPTIONS_DART_B64: ${{ secrets.FIREBASE_OPTIONS_DART_B64 }}
+          GOOGLE_SERVICE_INFO_PLIST_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_B64 }}
+        run: |
+          python3 - <<'PY'
+          import base64, os, sys
+          from pathlib import Path
+
+          dart_b64 = "".join(os.environ.get("FIREBASE_OPTIONS_DART_B64", "").split())
+          plist_b64 = "".join(os.environ.get("GOOGLE_SERVICE_INFO_PLIST_B64", "").split())
+          if not dart_b64:
+              print(
+                  "::error::Thiếu GitHub Secret FIREBASE_OPTIONS_DART_B64.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          Path("lib/firebase_options.dart").write_bytes(base64.b64decode(dart_b64))
+          print("Restored lib/firebase_options.dart")
+
+          if plist_b64:
+              Path("ios/Runner/GoogleService-Info.plist").write_bytes(
+                  base64.b64decode(plist_b64)
+              )
+              print("Restored ios/Runner/GoogleService-Info.plist")
+          else:
+              print("::warning::Chưa có secret GOOGLE_SERVICE_INFO_PLIST_B64.")
+          PY
+
+      - name: Ensure iOS Podfile deployment target >= 15.0 (if Podfile exists)
+        run: |
+          if [ -f ios/Podfile ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          podfile = Path("ios/Podfile")
+          text = podfile.read_text(encoding="utf-8")
+          if re.search(r"^\s*#?\s*platform\s+:ios", text, flags=re.M):
+              text = re.sub(
+                  r"^\s*#?\s*platform\s+:ios.*$",
+                  "platform :ios, '15.0'",
+                  text,
+                  count=1,
+                  flags=re.M,
+              )
+          else:
+              text = "platform :ios, '15.0'\n" + text
+          podfile.write_text(text, encoding="utf-8")
+          PY
+          fi
+
+      - name: Run Shorebird iOS Release (Unsigned Archive)
+        if: inputs.action == 'release'
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          AI_NUTRITION_PROXY_URL: ${{ secrets.AI_NUTRITION_PROXY_URL }}
+          FLUTTER_VERSION: ${{ inputs.flutter_version }}
+        run: |
+          set -e
+          ARGS=(release ios --no-codesign)
+          if [ -n "$FLUTTER_VERSION" ]; then
+            ARGS+=(--flutter-version="$FLUTTER_VERSION")
+          fi
+          if [ -n "$AI_NUTRITION_PROXY_URL" ]; then
+            ARGS+=(-- --dart-define="AI_NUTRITION_PROXY_URL=$AI_NUTRITION_PROXY_URL")
+          fi
+          shorebird "${ARGS[@]}"
+
+      - name: Package Shorebird Unsigned IPA (for Sideloadly / SideStore)
+        if: inputs.action == 'release'
+        run: |
+          set -e
+          APP_PATH="build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app"
+          if [ ! -d "$APP_PATH" ]; then
+            APP_PATH="build/ios/iphoneos/Runner.app"
+          fi
+          if [ ! -d "$APP_PATH" ]; then
+            echo "::error::Không tìm thấy Runner.app sau khi chạy shorebird release ios --no-codesign."
+            exit 1
+          fi
+          if [ -f "ios/Runner/GoogleService-Info.plist" ] && [ ! -f "$APP_PATH/GoogleService-Info.plist" ]; then
+            cp "ios/Runner/GoogleService-Info.plist" "$APP_PATH/GoogleService-Info.plist"
+          fi
+          if [ ! -d "$APP_PATH/LatinOCRResources.bundle" ]; then
+            MLKIT_TMP="$(mktemp -d)"
+            curl -fsSL "https://github.com/d-date/google-mlkit-swiftpm/releases/download/9.0.3/LatinOCRResources.bundle.zip" -o "$MLKIT_TMP/LatinOCRResources.bundle.zip"
+            unzip -q "$MLKIT_TMP/LatinOCRResources.bundle.zip" -d "$MLKIT_TMP/out"
+            BUNDLE_SRC="$(find "$MLKIT_TMP/out" -maxdepth 3 -type d -name 'LatinOCRResources.bundle' | head -n 1)"
+            if [ -z "$BUNDLE_SRC" ]; then
+              echo "::error::Không tìm thấy LatinOCRResources.bundle trong file zip tải về."
+              exit 1
+            fi
+            cp -R "$BUNDLE_SRC" "$APP_PATH/LatinOCRResources.bundle"
+            rm -rf "$MLKIT_TMP"
+            echo "Embedded LatinOCRResources.bundle into Runner.app"
+          fi
+          mkdir -p dist build/shorebird_ipa/Payload
+          rm -rf build/shorebird_ipa/Payload/Runner.app
+          cp -R "$APP_PATH" build/shorebird_ipa/Payload/
+          OUT_IPA="$PWD/dist/suc_khoe-ios-shorebird-unsigned.ipa"
+          rm -f "$OUT_IPA"
+          (cd build/shorebird_ipa && zip -qr "$OUT_IPA" Payload)
+          ls -lh "$OUT_IPA"
+
+      - name: Upload Shorebird iOS IPA artifact
+        if: inputs.action == 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-shorebird-ipa
+          path: dist/suc_khoe-ios-shorebird-unsigned.ipa
+          retention-days: 30
+
+      - name: Run Shorebird iOS OTA Patch
+        if: inputs.action == 'patch'
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          AI_NUTRITION_PROXY_URL: ${{ secrets.AI_NUTRITION_PROXY_URL }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
+          ALLOW_NATIVE_DIFFS: ${{ inputs.allow_native_diffs }}
+        run: |
+          set -e
+          TARGET_VER="${RELEASE_VERSION:-latest}"
+          ARGS=(patch ios --release-version="$TARGET_VER" --no-codesign)
+          if [ "$ALLOW_NATIVE_DIFFS" = "true" ]; then
+            ARGS+=(--allow-native-diffs)
+          fi
+          if [ -n "$AI_NUTRITION_PROXY_URL" ]; then
+            ARGS+=(-- --dart-define="AI_NUTRITION_PROXY_URL=$AI_NUTRITION_PROXY_URL")
+          fi
+          shorebird "${ARGS[@]}"

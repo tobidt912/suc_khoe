@@ -2,6 +2,17 @@
 
 Ghi lại các thay đổi đáng chú ý của project. Định dạng theo [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.1] - 2026-12-11
+
+### Added
+- **Tự tải và cài đặt bản cập nhật APK ngay trong ứng dụng Android:** hộp thoại cập nhật hiển thị thanh tiến độ (`%` và dung lượng MB), hỗ trợ hủy tải, tự động chuyển sang trình cài đặt Android (`FileProvider` + `REQUEST_INSTALL_PACKAGES`) sau khi tải xong và tự tiếp tục cài ngay khi người dùng vừa bật quyền "Cho phép từ nguồn này" quay lại app.
+- **Ký APK Release bằng Keystore cố định:** cập nhật `android/app/build.gradle.kts` và workflow `build-release.yml` tự nạp 4 secrets `ANDROID_KEYSTORE_*` để các bản cập nhật sau cài đè mượt trên Android mà không bị xung đột chữ ký.
+- **Workflow Shorebird OTA cho iPhone (`.github/workflows/shorebird-ios.yml`):** hỗ trợ build bản nền `.ipa` tích hợp Shorebird (`action=release`) và đẩy bản vá Dart/UI tự động qua mạng (`action=patch`) không cần cài lại qua Sideloadly.
+- Mở rộng bộ kiểm thử lên 158 unit/widget test (`test/apk_in_app_updater_test.dart`).
+
+### Changed
+- **Logo ứng dụng mới cho Android & iOS:** thay hoàn toàn biểu tượng Flutter mặc định bằng logo trái tim trắng + nhịp ECG trên nền gradient xanh ngọc (`#10B981 → #047857`), đầy đủ Adaptive Icon API 26+ (kèm monochrome) trên Android và 15 kích thước chuẩn `AppIcon.appiconset` trên iOS.
+
 ## [1.2.0] - 2026-12-11
 
 ### Added
