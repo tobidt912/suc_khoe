@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/services.dart'
+    show EventChannel, MethodChannel, PlatformException;
 import 'package:pedometer/pedometer.dart';
 
 /// Ảnh chụp khởi tạo từ CoreMotion (iOS): mốc bước từ lúc khởi động máy & tổng bước hôm nay.
@@ -43,9 +45,9 @@ class PedometerActivitySensors implements ActivitySensors {
     'com.hutech.suc_khoe/pedometer_bootstrap',
   );
 
-  /// Trên Android, mỗi lần gọi getter `Pedometer.pedestrianStatusStream` plugin tạo thêm
-  /// một listener nền không hủy được ⇒ chỉ gọi MỘT lần cho cả tiến trình.
-  static Stream<String>? _sharedPedestrian;
+  // Kênh gốc của pedometer 4.x. Lớp bọc Android của plugin tự tạo listener
+  // không chuyển tiếp lỗi và không hủy khi app ngừng theo dõi.
+  static const _androidDetector = EventChannel('step_detection');
 
   @override
   bool get isSupported => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
@@ -83,8 +85,21 @@ class PedometerActivitySensors implements ActivitySensors {
   Stream<int> rawSteps() => Pedometer.stepCountStream.map((e) => e.steps);
 
   @override
-  Stream<String> pedestrianStatus() => _sharedPedestrian ??= Pedometer
-      .pedestrianStatusStream
-      .map((e) => e.status)
-      .asBroadcastStream();
+  Stream<String> pedestrianStatus() {
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return Pedometer.pedestrianStatusStream.map((event) => event.status);
+    }
+
+    // TYPE_STEP_DETECTOR phát 1 cho từng bước. StepTrackingProvider đã có
+    // bộ hẹn giờ chuyển sang đứng yên và vẫn dùng được TYPE_STEP_COUNTER
+    // khi thiết bị không có detector.
+    return _androidDetector
+        .receiveBroadcastStream()
+        .where((event) => event == 1)
+        .map((_) => 'walking')
+        .handleError(
+          (Object _) {},
+          test: (error) => error is PlatformException && error.code == '1',
+        );
+  }
 }

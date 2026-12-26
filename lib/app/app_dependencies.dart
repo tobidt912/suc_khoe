@@ -113,7 +113,8 @@ class AppDependencies {
       steps: steps,
       thresholds: thresholds,
     );
-    records.recommendations = recommendations;
+    // Trong app, RecordCubit.onDataChanged tạo lại đề xuất sau khi lưu hoặc xóa.
+    // Không gắn thêm callback tạo đề xuất ở tầng lưu trữ.
 
     final foodSuggestions = FoodSuggestionService(
       records: records,

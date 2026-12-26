@@ -60,17 +60,13 @@ class DashboardScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: ValueListenableBuilder(
-        valueListenable: prefs.listenable,
-        builder: (context, box, child) {
-          return StreamBuilder<List<HealthRecord>>(
-            stream: deps.records.watchRecords(),
-            builder: (context, snapshot) {
-              final records = snapshot.data ?? const <HealthRecord>[];
-              final latest = <HealthMetricType, HealthRecord>{};
-              for (final r in records) {
-                latest.putIfAbsent(r.type, () => r);
-              }
+      body: StreamBuilder<Map<HealthMetricType, HealthRecord>>(
+        stream: deps.records.watchLatestByType(),
+        builder: (context, snapshot) {
+          final latest = snapshot.data ?? const <HealthMetricType, HealthRecord>{};
+          return ValueListenableBuilder(
+            valueListenable: prefs.listenable,
+            builder: (context, box, child) {
               return RefreshIndicator(
                 color: AppTheme.primaryColor,
                 edgeOffset: viewPad.top,

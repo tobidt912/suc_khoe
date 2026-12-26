@@ -79,13 +79,10 @@ class RecommendationService {
       );
     }
 
-    Future<HealthRecord?> latest(HealthMetricType t) async {
-      final list = await _records.getRecords(type: t);
-      return list.isEmpty ? null : list.first;
-    }
+    final latest = _records.latestByType();
 
     // Huyết áp
-    final bp = await latest(HealthMetricType.bloodPressure);
+    final bp = latest[HealthMetricType.bloodPressure];
     if (bp?.systolic != null && bp?.diastolic != null) {
       final s = bp!.systolic!;
       final d = bp.diastolic!;
@@ -151,7 +148,7 @@ class RecommendationService {
     }
 
     // Đường huyết
-    final glu = await latest(HealthMetricType.bloodGlucose);
+    final glu = latest[HealthMetricType.bloodGlucose];
     if (glu?.value != null) {
       final v = glu!.value!;
       final (gluMin, gluMax, gluEnabled) = await _boundsFor(
@@ -207,7 +204,7 @@ class RecommendationService {
     }
 
     // Nhịp tim
-    final hr = await latest(HealthMetricType.heartRate);
+    final hr = latest[HealthMetricType.heartRate];
     if (hr?.value != null) {
       final v = hr!.value!;
       final (hrMin, hrMax, hrEnabled) = await _boundsFor(
@@ -256,7 +253,7 @@ class RecommendationService {
     }
 
     // Nhiệt độ
-    final temp = await latest(HealthMetricType.temperature);
+    final temp = latest[HealthMetricType.temperature];
     if (temp?.value != null) {
       final v = temp!.value!;
       final (tempMin, tempMax, tempEnabled) = await _boundsFor(
@@ -312,7 +309,7 @@ class RecommendationService {
     }
 
     // Cân nặng + BMI (cần chiều cao do người dùng nhập ở Hồ sơ)
-    final w = await latest(HealthMetricType.weight);
+    final w = latest[HealthMetricType.weight];
     final h = heightCm;
     if (w?.value != null && h != null && h > 0) {
       final m = h / 100;

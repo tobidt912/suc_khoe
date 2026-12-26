@@ -5,6 +5,8 @@ import '../../auth/data/auth_service.dart';
 import '../../recommendations/data/recommendation_service.dart';
 import 'health_record.dart';
 
+enum RecordWriteResult { saved, savedWithWarning }
+
 class RecordRepository {
   RecordRepository({
     required Box<HealthRecord> box,
@@ -23,13 +25,51 @@ class RecordRepository {
 
   String get _uid => _auth.currentUserId ?? '';
 
-  /// Lưu bản ghi (Hive), sau đó UC06: kiểm tra ngưỡng, và UC08: cập nhật đề xuất.
-  Future<void> addRecord(HealthRecord r) async {
-    await _box.put(r.id, r);
-    await _alerts.checkRecord(r);
-    final rec = recommendations;
-    if (rec != null) {
-      await rec.generateRecommendations(r.userId);
+  /// Ghi các chỉ số cùng lần đo trước khi tạo cảnh báo và đề xuất.
+  /// Sau khi Hive ghi thành công, lỗi cập nhật không được yêu cầu lưu lại.
+  Future<RecordWriteResult> addRecord(
+    HealthRecord r, {
+    HealthRecord? pulse,
+  }) async {
+    final entries = [r, ?pulse];
+    await _box.putAll({for (final item in entries) item.id: item});
+    var result = RecordWriteResult.saved;
+    for (final item in entries) {
+      try {
+        await _alerts.checkRecord(item);
+      } catch (_) {
+        result = RecordWriteResult.savedWithWarning;
+      }
+    }
+    try {
+      await recommendations?.generateRecommendations(r.userId);
+    } catch (_) {
+      result = RecordWriteResult.savedWithWarning;
+    }
+    return result;
+  }
+
+  /// Một lượt đọc cho các màn chỉ cần số đo gần nhất của từng loại.
+  Map<HealthMetricType, HealthRecord> latestByType() {
+    final uid = _uid;
+    final latest = <HealthMetricType, HealthRecord>{};
+    for (final r in _box.values) {
+      if (r.userId != uid || r.isDeleted) continue;
+      final previous = latest[r.type];
+      if (previous == null ||
+          r.measuredAt.isAfter(previous.measuredAt) ||
+          (r.measuredAt == previous.measuredAt &&
+              r.createdAt.isAfter(previous.createdAt))) {
+        latest[r.type] = r;
+      }
+    }
+    return latest;
+  }
+
+  Stream<Map<HealthMetricType, HealthRecord>> watchLatestByType() async* {
+    yield latestByType();
+    await for (final _ in _box.watch()) {
+      yield latestByType();
     }
   }
 
@@ -58,7 +98,7 @@ class RecordRepository {
   /// Xóa mềm: isDeleted = true (giữ tombstone để đồng bộ).
   Future<void> deleteRecord(String id) async {
     final r = _box.get(id);
-    if (r == null) return;
+    if (r == null || r.userId != _uid || r.isDeleted) return;
     await _box.put(
       id,
       r.copyWith(isDeleted: true, isSynced: false, updatedAt: DateTime.now()),

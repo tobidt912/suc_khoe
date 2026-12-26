@@ -2,6 +2,18 @@
 
 Ghi lại các thay đổi đáng chú ý của project. Định dạng theo [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.2] - 2026-12-26
+
+### Fixed
+- Quét máy đo huyết áp nhận diện tốt hơn các chữ số trên màn hình LCD, phân biệt huyết áp với nhịp tim và bỏ qua mã máy.
+- Xóa kết quả cũ khi quét lại hoặc đổi loại chỉ số. Kiểm tra nhịp tim trước khi lưu, lưu cùng lần đo huyết áp và tránh tạo bản ghi trùng khi bấm nhiều lần.
+- Phân biệt cân nặng với BMI khi quét cân điện tử. Sửa quy đổi pound và ngưỡng hiển thị trên biểu đồ khi dùng lb hoặc °F.
+- Xử lý trường hợp thiết bị Android thiếu cảm biến phát hiện bước chân.
+
+### Changed
+- Giảm thời gian xử lý ảnh khi nhận diện được số đo ngay từ ảnh gốc.
+- Giảm số lần đọc lịch sử đo trên màn hình Tổng quan và khi tạo gợi ý sức khỏe, dinh dưỡng.
+
 ## [1.2.1] - 2026-12-11
 
 ### Added

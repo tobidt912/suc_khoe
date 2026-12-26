@@ -67,30 +67,33 @@ class RecordCubit extends Cubit<RecordState> {
     }
   }
 
-  Future<void> addRecord({
+  Future<({bool saved, String message})> addRecord({
     required HealthMetricType type,
     int? systolic,
     int? diastolic,
     double? value,
+    int? pulse,
+    String? pulseSource,
     required DateTime measuredAt,
     String? note,
     String source = 'manual',
   }) async {
-    final error = validateRecord(
-      type,
-      systolic: systolic,
-      diastolic: diastolic,
-      value: value,
-    );
-    if (error != null) {
-      emit(RecordError(error));
-      return;
-    }
+    final error =
+        validateRecord(
+          type,
+          systolic: systolic,
+          diastolic: diastolic,
+          value: value,
+        ) ??
+        (pulse == null
+            ? null
+            : validateRecord(
+                HealthMetricType.heartRate,
+                value: pulse.toDouble(),
+              ));
+    if (error != null) return (saved: false, message: error);
     final uid = _auth.currentUserId;
-    if (uid == null) {
-      emit(const RecordError('Bạn chưa đăng nhập'));
-      return;
-    }
+    if (uid == null) return (saved: false, message: 'Bạn chưa đăng nhập');
     final now = DateTime.now();
     final record = HealthRecord(
       id: const Uuid().v4(),
@@ -106,13 +109,39 @@ class RecordCubit extends Cubit<RecordState> {
       updatedAt: now,
       source: source,
     );
+    final heartRate = type == HealthMetricType.bloodPressure && pulse != null
+        ? HealthRecord(
+            id: const Uuid().v4(),
+            userId: uid,
+            type: HealthMetricType.heartRate,
+            value: pulse.toDouble(),
+            unit: HealthMetricType.heartRate.unit,
+            measuredAt: measuredAt,
+            createdAt: now,
+            updatedAt: now,
+            source: pulseSource ?? source,
+          )
+        : null;
+    RecordWriteResult result;
     try {
-      await _repo.addRecord(record);
+      result = await _repo.addRecord(record, pulse: heartRate);
+    } catch (_) {
+      return (saved: false, message: 'Không thể lưu chỉ số');
+    }
+
+    try {
       await _fetch();
       await onDataChanged?.call();
     } catch (_) {
-      emit(const RecordError('Không thể lưu chỉ số'));
+      result = RecordWriteResult.savedWithWarning;
     }
+    if (result == RecordWriteResult.savedWithWarning || state is RecordError) {
+      return (
+        saved: true,
+        message: 'Đã lưu chỉ số. Một số dữ liệu liên quan chưa được cập nhật.',
+      );
+    }
+    return (saved: true, message: 'Đã lưu chỉ số');
   }
 
   Future<void> deleteRecord(String id) async {

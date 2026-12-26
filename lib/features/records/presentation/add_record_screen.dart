@@ -76,7 +76,7 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
       context: context,
       initialTime: TimeOfDay.fromDateTime(_measuredAt),
     );
-    if (time == null) return;
+    if (time == null || !mounted) return;
     final picked = DateTime(
       date.year,
       date.month,
@@ -92,13 +92,14 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     setState(() => _touched = true);
     if (_error != null) return;
     setState(() => _saving = true);
     final cubit = context.read<RecordCubit>();
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
-    await cubit.addRecord(
+    final result = await cubit.addRecord(
       type: _type,
       systolic: int.tryParse(_systolic.text.trim()),
       diastolic: int.tryParse(_diastolic.text.trim()),
@@ -109,11 +110,8 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
     );
     if (!mounted) return;
     setState(() => _saving = false);
-    final state = cubit.state;
-    if (state is RecordError) {
-      messenger.showSnackBar(SnackBar(content: Text(state.message)));
-    } else {
-      messenger.showSnackBar(const SnackBar(content: Text('Đã lưu chỉ số')));
+    messenger.showSnackBar(SnackBar(content: Text(result.message)));
+    if (result.saved && ModalRoute.of(context)?.isCurrent == true) {
       navigator.pop();
     }
   }
@@ -137,9 +135,10 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
               style: ElevatedButton.styleFrom(
                 minimumSize: const Size(double.infinity, 72),
               ),
-              onPressed: () => Navigator.of(context).push(
-                buildSmoothRoute<void>(const ScanDeviceScreen()),
-              ),
+              onPressed: _saving
+                  ? null
+                  : () => Navigator.of(context)
+                        .push(buildSmoothRoute<void>(const ScanDeviceScreen())),
               icon: const FaIcon(FontAwesomeIcons.camera, size: 26),
               label: const Text(
                 'Quét thiết bị',
@@ -177,10 +176,16 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
                           style: const TextStyle(fontSize: 16),
                         ),
                         selected: _type == t,
-                        onSelected: (_) => setState(() {
-                          _type = t;
-                          _touched = false;
-                        }),
+                        onSelected: _saving
+                            ? null
+                            : (_) => setState(() {
+                                if (t == _type) return;
+                                _type = t;
+                                _value.clear();
+                                _systolic.clear();
+                                _diastolic.clear();
+                                _touched = false;
+                              }),
                       ),
                     )
                     .toList(),
@@ -229,7 +234,7 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
                 ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
-                onPressed: _pickDateTime,
+                onPressed: _saving ? null : _pickDateTime,
                 icon: const Icon(Icons.schedule_rounded),
                 label: Text('Đo lúc: ${dateTimeFormat.format(_measuredAt)}'),
               ),

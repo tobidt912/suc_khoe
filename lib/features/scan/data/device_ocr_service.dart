@@ -26,7 +26,11 @@ class OcrResult {
     required this.rawText,
   });
 
-  bool get hasValue => systolic != null || weight != null || heartRate != null;
+  bool get hasValue =>
+      systolic != null ||
+      diastolic != null ||
+      weight != null ||
+      heartRate != null;
 }
 
 /// UC02 — quét ảnh thiết bị đo bằng ML Kit Text Recognition (on-device) + tiền xử lý ảnh LCD 7 đoạn.
@@ -184,11 +188,7 @@ class DeviceOcrService {
         );
       }
 
-      img.Image centerCropRatio(
-        img.Image src,
-        double insetX,
-        double insetY,
-      ) {
+      img.Image centerCropRatio(img.Image src, double insetX, double insetY) {
         if (src.width < 260 || src.height < 260) return img.Image.from(src);
         final x = (src.width * insetX).round();
         final y = (src.height * insetY).round();
@@ -263,8 +263,8 @@ class DeviceOcrService {
 
       if (type == HealthMetricType.weight) {
         // Trên cân đứng, dãy LED thường nằm ở nửa trên giữa 2 bàn chân.
-        final topW = (ledFull.width * 0.76).round().clamp(100, ledFull.width);
-        final topH = (ledFull.height * 0.62).round().clamp(100, ledFull.height);
+        final topW = (ledFull.width * 0.76).round().clamp(1, ledFull.width);
+        final topH = (ledFull.height * 0.62).round().clamp(1, ledFull.height);
         final topX = ((ledFull.width - topW) / 2).round();
         final ledTop = capScale(
           img.copyCrop(ledFull, x: topX, y: 0, width: topW, height: topH),
@@ -295,95 +295,62 @@ class DeviceOcrService {
     final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
     Directory? tempDir;
     try {
-      final rawBytes = await File(image.path).readAsBytes();
-      final variants = await _buildPreprocessedVariants(rawBytes, type);
+      final rawBytes = await image.readAsBytes();
+      final isBp = type == HealthMetricType.bloodPressure;
+      var best = const OcrResult(confidence: 0, rawText: '');
 
-      OcrResult? best;
-      RecognizedText? fullFrameRecognized;
-      final logBuf = StringBuffer();
-
-      Future<void> runPass(
-        String passName,
-        String filePath, {
-        bool fullFrame = false,
-      }) async {
+      Future<bool> runPass(String path, {Uint8List? fullFrame}) async {
         final recognized = await recognizer.processImage(
-          InputImage.fromFilePath(filePath),
+          InputImage.fromFilePath(path),
         );
-        if (fullFrame && recognized.blocks.isNotEmpty) {
-          fullFrameRecognized = recognized;
+        if (type == HealthMetricType.weight && _hasBpLabels(recognized.text)) {
+          best = OcrResult(confidence: 0, rawText: recognized.text);
+          return true;
         }
-        final res = parseRecognizedText(recognized, type);
-        debugPrint(
-          '[OCR][$passName] confidence=${res.confidence} '
-          'sys=${res.systolic} dia=${res.diastolic} pul=${res.heartRate} w=${res.weight}\n'
-          'rawText:\n${recognized.text}',
-        );
-        if (logBuf.isNotEmpty) logBuf.writeln('---');
-        logBuf.writeln('[$passName] ${recognized.text.trim()}');
+        final result = parseRecognizedText(recognized, type);
+        if (result.confidence > best.confidence) best = result;
 
-        if (best == null || res.confidence > best!.confidence) {
-          best = OcrResult(
-            systolic: res.systolic,
-            diastolic: res.diastolic,
-            heartRate: res.heartRate,
-            weight: res.weight,
-            confidence: res.confidence,
-            rawText: res.rawText.isNotEmpty ? res.rawText : logBuf.toString(),
-          );
+        if (best.confidence >= 0.85) return true;
+        if (!isBp || fullFrame == null) return false;
+        final anchors = _extractBpLabelAnchors(recognized);
+        if (anchors.length < 2 ||
+            _looksLikeNonDeviceText(recognized.text, hasMedicalLabels: true)) {
+          return false;
         }
+        // Tọa độ nhãn chỉ hợp lệ trên chính ảnh đã đưa vào ML Kit.
+        final lcd = await decodeSevenSegmentBpFromBytes(
+          fullFrame,
+          anchors,
+          baseRawText: recognized.text,
+        );
+        if (lcd.confidence > best.confidence) best = lcd;
+        return best.confidence >= 0.85;
       }
 
+      // Ảnh rõ thường đã đủ nhãn, không cần tạo nhiều JPEG tạm.
+      if (await runPass(image.path, fullFrame: rawBytes)) return best;
+      final variants = await _buildPreprocessedVariants(rawBytes, type);
       if (variants.isNotEmpty) {
         tempDir = await Directory.systemTemp.createTemp('ocr_lcd_');
-        for (var i = 0; i < variants.length; i++) {
-          final v = variants[i];
-          final tempFile = File('${tempDir.path}/pass_$i.jpg');
-          await tempFile.writeAsBytes(v.bytes, flush: true);
-          await runPass(
-            v.name,
-            tempFile.path,
-            fullFrame: v.name == 'full_gray_contrast',
-          );
-          if (best != null && best!.confidence >= 0.85) {
-            return best!;
+        for (final (i, v) in variants.indexed) {
+          final file = File('${tempDir.path}/pass_$i.jpg');
+          await file.writeAsBytes(v.bytes);
+          if (await runPass(
+            file.path,
+            fullFrame: v.name == 'full_gray_contrast' ? v.bytes : null,
+          )) {
+            break;
           }
         }
       }
-
-      // Thử thêm ảnh gốc chưa qua bộ lọc nếu các bước trên chưa đạt đủ độ tin cậy.
-      if (best == null || best!.confidence < 0.7) {
-        await runPass('original', image.path, fullFrame: true);
-      }
-
-      // Nếu ML Kit nhận diện được nhãn (SYS/DIA/PULSE) nhưng bỏ qua chữ số 7 đoạn,
-      // chạy bộ giải mã thanh 7 đoạn offline dựa trên tọa độ nhãn từ chính ảnh gốc.
-      if (type == HealthMetricType.bloodPressure &&
-          (best == null || best!.confidence < 0.7) &&
-          fullFrameRecognized != null) {
-        final anchors = _extractBpLabelAnchors(fullFrameRecognized!);
-        if (anchors.length >= 2) {
-          final segRes = await decodeSevenSegmentBpFromBytes(
-            rawBytes,
-            anchors,
-            baseRawText: best?.rawText ?? logBuf.toString(),
-          );
-          debugPrint(
-            '[OCR][7seg_decoder] confidence=${segRes.confidence} '
-            'sys=${segRes.systolic} dia=${segRes.diastolic} pul=${segRes.heartRate}',
-          );
-          if (segRes.hasValue &&
-              (best == null || segRes.confidence > best!.confidence)) {
-            best = segRes;
-          }
-        }
-      }
-
-      return best ?? OcrResult(confidence: 0, rawText: logBuf.toString());
+      return best;
     } finally {
-      await recognizer.close();
-      if (tempDir != null && await tempDir.exists()) {
-        await tempDir.delete(recursive: true);
+      try {
+        await recognizer.close();
+      } finally {
+        if (tempDir != null && await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
       }
     }
   }
@@ -394,8 +361,15 @@ class DeviceOcrService {
     RecognizedText recognized,
     HealthMetricType type,
   ) {
-    if (type == HealthMetricType.bloodPressure && recognized.blocks.isNotEmpty) {
+    if (type == HealthMetricType.bloodPressure &&
+        recognized.blocks.isNotEmpty) {
       final geoResult = _parseBloodPressureWithGeometry(recognized);
+      // Khi các nhãn nằm trên những hàng riêng, thứ tự khối văn bản
+      // không cho biết số bị thiếu thuộc hàng nào.
+      final anchors = _extractBpLabelAnchors(recognized);
+      if (anchors.map((a) => a.top).toSet().length >= 2 && geoResult.hasValue) {
+        return geoResult;
+      }
       final textResult = _parseBloodPressure(recognized.text);
       if (geoResult.confidence >= textResult.confidence && geoResult.hasValue) {
         return geoResult;
@@ -446,6 +420,7 @@ class DeviceOcrService {
     'PM',
     'KG',
     'LB',
+    'LBS',
     'CM',
     'OMRON',
     'MICROLIFE',
@@ -554,6 +529,7 @@ class DeviceOcrService {
   static String _normalizeLine(String line, {bool allowDecimal = false}) {
     // Bỏ định dạng giờ (12:30) và ngày (12/11/2026) để không bắt nhầm thành chỉ số.
     var cleaned = line
+        .replaceAll(RegExp(r'\b[A-Za-z]{1,6}-\d{2,5}\b'), ' ')
         .replaceAll(RegExp(r'\b\d{1,2}:\d{2}(:\d{2})?\b'), ' ')
         .replaceAll(RegExp(r'\b\d{1,4}[/-]\d{1,2}[/-]\d{1,4}\b'), ' ');
 
@@ -661,7 +637,7 @@ class DeviceOcrService {
 
     final labelKinds = <String>{};
     final labelLines = <({String kind, TextLine line})>[];
-    final numLines = <({int value, double cy, double area})>[];
+    final numLines = <({int value, double cy})>[];
 
     for (final line in lines) {
       final raw = line.text.trim();
@@ -681,10 +657,9 @@ class DeviceOcrService {
       final ints = _integers(raw);
       final box = line.boundingBox;
       final cy = box.center.dy;
-      final area = box.width * box.height;
       for (final n in ints) {
         if (n >= 30 && n <= 260) {
-          numLines.add((value: n, cy: cy, area: area));
+          numLines.add((value: n, cy: cy));
         }
       }
     }
@@ -717,7 +692,14 @@ class DeviceOcrService {
         final item = numLines[i];
         if (!valid(item.value)) continue;
         final dist = (item.cy - labelCy).abs();
-        final tolerance = math.max(labelBox.height * 2.2, 60.0);
+        if (labelLines.any(
+          (other) =>
+              other.kind != kind &&
+              (other.line.boundingBox.center.dy - item.cy).abs() < dist,
+        )) {
+          continue;
+        }
+        final tolerance = labelBox.height * 1.8;
         if (dist <= tolerance && dist < bestDist) {
           bestDist = dist;
           bestIdx = i;
@@ -743,19 +725,22 @@ class DeviceOcrService {
         if (!usedIndices.contains(i)) numLines[i].value,
     ];
 
-    if (sys == null) {
+    if (sys == null && !labelKinds.contains('sys')) {
       final idx = remaining.indexWhere((v) => v >= 70 && v <= 260);
       if (idx != -1) {
         sys = remaining.removeAt(idx);
       }
     }
-    if (dia == null && sys != null) {
+    if (dia == null && sys != null && !labelKinds.contains('dia')) {
       final idx = remaining.indexWhere((v) => v >= 30 && v <= 160 && v < sys!);
       if (idx != -1) {
         dia = remaining.removeAt(idx);
       }
     }
-    if (pul == null && dia != null) {
+    if (pul == null &&
+        sys != null &&
+        dia != null &&
+        !labelKinds.contains('pul')) {
       final idx = remaining.indexWhere((v) => v >= 30 && v <= 220);
       if (idx != -1) {
         pul = remaining.removeAt(idx);
@@ -803,6 +788,16 @@ class DeviceOcrService {
     // tránh gán nhầm số đầu tiên cho nhãn cuối cùng khi nhiều nhãn đứng thành 1 khối (SYS\nDIA\nPULSE\n107\n71\n81).
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
+      // Khi ML Kit gộp cả màn hình vào một dòng, dùng thứ tự các số
+      // thay vì cấp cùng một số cho nhiều nhãn.
+      if ([
+            _sysLabelReg,
+            _diaLabelReg,
+            _pulLabelReg,
+          ].where((label) => label.hasMatch(line)).length >
+          1) {
+        continue;
+      }
       List<int> nearbyNums() {
         final sameLine = _integers(line);
         if (sameLine.isNotEmpty) return sameLine;
@@ -876,7 +871,7 @@ class DeviceOcrService {
     );
   }
 
-  OcrResult _buildBpResult({
+  static OcrResult _buildBpResult({
     required int? sys,
     required int? dia,
     required int? pul,
@@ -888,7 +883,7 @@ class DeviceOcrService {
         systolic: sys,
         diastolic: dia,
         heartRate: pul,
-        confidence: (sys == null && pul == null) ? 0 : 0.3,
+        confidence: 0.15 * [?sys, ?dia, ?pul].length,
         rawText: rawText,
       );
     }
@@ -918,11 +913,17 @@ class DeviceOcrService {
     );
   }
 
+  static bool _hasBpLabels(String text) =>
+      _sysLabelReg.hasMatch(text) ||
+      _diaLabelReg.hasMatch(text) ||
+      RegExp(r'mmhg\b', caseSensitive: false).hasMatch(text);
+
   OcrResult _parseWeight(String text) {
-    if (_looksLikeNonDeviceText(
-      text,
-      hasMedicalLabels: _weightLabelReg.hasMatch(text),
-    )) {
+    if (_hasBpLabels(text) ||
+        _looksLikeNonDeviceText(
+          text,
+          hasMedicalLabels: _weightLabelReg.hasMatch(text),
+        )) {
       return OcrResult(confidence: 0, rawText: text);
     }
     final normalizedLines = text
@@ -930,6 +931,25 @@ class DeviceOcrService {
         .map((line) => _normalizeLine(line, allowDecimal: true))
         .toList();
     final normalized = normalizedLines.join('\n');
+
+    // Chỉ số BMI và số đo cơ thể có thể đứng trước cân nặng trên cân thông minh.
+    // Đơn vị ghi cạnh số được ưu tiên, dữ liệu ứng dụng luôn lưu bằng kg.
+    final withUnit = RegExp(
+      r"(?<![\d.,])(\d{1,3}(?:[.,]\d{1,2}|[ \t']+\d{1,2})?)\s*(kg|lbs?)\b",
+      caseSensitive: false,
+    ).firstMatch(normalized);
+    if (withUnit != null) {
+      final number = withUnit.group(1)!.replaceFirst(RegExp(r"[, \t']+"), '.');
+      final value = double.parse(number);
+      final pounds = withUnit.group(2)!.toLowerCase().startsWith('lb');
+      final kg = pounds ? (value * 0.45359237 * 100).round() / 100 : value;
+      if (kg >= 1 && kg <= 300) {
+        return OcrResult(weight: kg, confidence: 0.9, rawText: text);
+      }
+    }
+    if (RegExp(r'\b(BMI|lbs?)\b', caseSensitive: false).hasMatch(text)) {
+      return OcrResult(confidence: 0, rawText: text);
+    }
 
     // 1. Số thập phân rõ ràng (vd. 44.25, 62,5, 105.4).
     final decimals = RegExp(r'\d{1,3}[.,]\d{1,2}')
@@ -944,7 +964,8 @@ class DeviceOcrService {
 
     // 2. Cân LED mất dấu chấm thành khoảng trắng hoặc dấu nháy (vd. "44 25" -> 44.25).
     for (final line in normalizedLines) {
-      final spaced = RegExp(r'\b(\d{2,3})[\s\x27]+(\d{1,2})\b').firstMatch(line);
+      final spaced = RegExp(r'\b(\d{2,3})[\s\x27]+(\d{1,2})\b')
+          .firstMatch(line);
       if (spaced != null) {
         final whole = int.tryParse(spaced.group(1)!);
         final frac = spaced.group(2)!;
@@ -1000,7 +1021,6 @@ class DeviceOcrService {
     for (final block in recognized.blocks) {
       for (final line in block.lines) {
         final raw = line.text.trim();
-        final box = line.boundingBox;
         String? kind;
         if (!seen.contains('sys') && _sysLabelReg.hasMatch(raw)) {
           kind = 'sys';
@@ -1010,6 +1030,15 @@ class DeviceOcrService {
           kind = 'pul';
         }
         if (kind != null) {
+          final pattern = switch (kind) {
+            'sys' => _sysLabelReg,
+            'dia' => _diaLabelReg,
+            _ => _pulLabelReg,
+          };
+          final element = line.elements
+              .where((e) => pattern.hasMatch(e.text))
+              .firstOrNull;
+          final box = element?.boundingBox ?? line.boundingBox;
           seen.add(kind);
           result.add((
             kind: kind,
@@ -1040,234 +1069,214 @@ class DeviceOcrService {
       final upright = img.bakeOrientation(decoded);
       final gray = img.grayscale(upright);
 
-      final anchorMap = {for (final a in anchors) a.kind: a};
-      final sysA = anchorMap['sys'];
-      final diaA = anchorMap['dia'];
-      var pulA = anchorMap['pul'];
-
-      final ys = [
-        if (sysA != null) (sysA.top + sysA.bottom) / 2,
-        if (diaA != null) (diaA.top + diaA.bottom) / 2,
-        if (pulA != null) (pulA.top + pulA.bottom) / 2,
-      ]..sort();
-      if (ys.length < 2) {
-        return OcrResult(confidence: 0, rawText: baseRawText);
+      final empty = OcrResult(confidence: 0, rawText: baseRawText);
+      final anchorMap = {
+        for (final a in anchors)
+          if (a.left >= 0 &&
+              a.right <= gray.width &&
+              a.top >= 0 &&
+              a.bottom <= gray.height &&
+              a.right > a.left &&
+              a.bottom > a.top)
+            a.kind: a,
+      };
+      const order = ['sys', 'dia', 'pul'];
+      final rows = order.where(anchorMap.containsKey).toList();
+      if (rows.length < 2) return empty;
+      final first = anchorMap[rows.first]!;
+      final last = anchorMap[rows.last]!;
+      final firstY = (first.top + first.bottom) / 2;
+      final firstIndex = order.indexOf(first.kind);
+      final step =
+          ((last.top + last.bottom) / 2 - firstY) /
+          (order.indexOf(last.kind) - firstIndex);
+      if (step < 16 ||
+          step > gray.height / 2 ||
+          (last.left - first.left).abs() > step) {
+        return empty;
       }
-      final rowStep = (ys[1] - ys[0]).clamp(40.0, gray.height * 0.45);
 
-      if (pulA == null && sysA != null && diaA != null) {
-        final estCy = (diaA.top + diaA.bottom) / 2 + rowStep;
-        final h = diaA.bottom - diaA.top;
-        if (estCy + h / 2 < gray.height) {
-          pulA = (
-            kind: 'pul',
-            left: diaA.left,
-            top: estCy - h / 2,
-            right: diaA.right,
-            bottom: estCy + h / 2,
-          );
+      // Chọn một phía cho cả cụm, không trộn các hàng ở hai bên nhãn.
+      OcrResult readSide(bool left) {
+        int? read(String kind) {
+          final label = anchorMap[kind];
+          final y = label == null
+              ? firstY + (order.indexOf(kind) - firstIndex) * step
+              : (label.top + label.bottom) / 2;
+          final edge = left ? (label ?? first).left : (label ?? first).right;
+          return _decodeRowSevenSegment(gray, y, step, edge, left);
         }
+
+        final sys = read('sys');
+        final dia = read('dia');
+        if (sys == null ||
+            dia == null ||
+            sys < 50 ||
+            sys > 250 ||
+            dia < 30 ||
+            dia > 180 ||
+            dia >= sys) {
+          return empty;
+        }
+        final pul = read('pul');
+        return _buildBpResult(
+          sys: sys,
+          dia: dia,
+          pul: pul != null && pul >= 30 && pul <= 220 ? pul : null,
+          rawText: baseRawText,
+          labelCount: rows.length,
+        );
       }
 
-      int? sysVal = sysA == null
-          ? null
-          : _decodeRowSevenSegment(gray, sysA, rowStep);
-      int? diaVal = diaA == null
-          ? null
-          : _decodeRowSevenSegment(gray, diaA, rowStep);
-      int? pulVal = pulA == null
-          ? null
-          : _decodeRowSevenSegment(gray, pulA, rowStep);
-
-      if (sysVal != null && (sysVal < 50 || sysVal > 260)) sysVal = null;
-      if (diaVal != null && (diaVal < 30 || diaVal > 160)) diaVal = null;
-      if (pulVal != null && (pulVal < 30 || pulVal > 220)) pulVal = null;
-      if (sysVal != null && diaVal != null && diaVal >= sysVal) {
-        diaVal = null;
-      }
-
-      final tag =
-          '${baseRawText.isEmpty ? '' : '$baseRawText\n'}'
-          '[7seg] sys=$sysVal dia=$diaVal pul=$pulVal';
-      return _buildBpResult(
-        sys: sysVal,
-        dia: diaVal,
-        pul: pulVal,
-        rawText: tag,
-      );
+      final left = readSide(true);
+      final right = readSide(false);
+      if (left.hasValue && right.hasValue) return empty;
+      return left.hasValue ? left : right;
     });
   }
 
+  /// Tìm dải nét gần tâm nhãn, rồi tách các chữ số theo cột.
+  /// Khoảng cách nhãn xác định vùng tìm, không ấn định chiều cao chữ số.
   static int? _decodeRowSevenSegment(
     img.Image gray,
-    ({String kind, double left, double top, double right, double bottom})
-    anchor,
-    double rowStep,
+    double cy,
+    double step,
+    double edge,
+    bool left,
   ) {
-    final w = gray.width;
-    final h = gray.height;
-    final cy = (anchor.top + anchor.bottom) / 2;
-    var bandTop = (cy - rowStep * 0.42).round().clamp(0, h - 1);
-    var bandBottom = (cy + rowStep * 0.56).round().clamp(bandTop + 12, h - 1);
-    final initBandH = bandBottom - bandTop + 1;
-
-    final labelH = math.max(10.0, anchor.bottom - anchor.top);
-    final searchLeft = (anchor.right + labelH * 0.25).round().clamp(0, w - 20);
-    var searchRight = (w * 0.96).round().clamp(searchLeft + 10, w - 1);
-
-    // Ước lượng độ sáng nền màn hình LCD (bỏ qua thanh tối và viền máy).
-    final bgSamples = <int>[];
-    final bgEnd = math.min(searchRight, searchLeft + (rowStep * 1.4).round());
-    final stepY = math.max(1, initBandH ~/ 24);
-    final stepX = math.max(1, (bgEnd - searchLeft) ~/ 40);
-    for (var y = bandTop; y <= bandBottom; y += stepY) {
-      for (var x = searchLeft; x <= bgEnd; x += stepX) {
-        bgSamples.add(gray.getPixel(x, y).r.toInt());
-      }
-    }
-    if (bgSamples.isEmpty) return null;
-    bgSamples.sort();
-    final lcdBgLum = bgSamples[(bgSamples.length * 0.78).round().clamp(
-      0,
-      bgSamples.length - 1,
-    )];
-
-    // Loại bỏ viền ngang trên/dưới của màn hình LCD trước bằng dải bên trong [searchLeft .. bgEnd].
-    final wallThreshold = lcdBgLum - 45;
-    final frameSpan = math.max(1, bgEnd - searchLeft + 1);
-    final midY0 = (bandTop + initBandH * 0.28).round().clamp(bandTop, bandBottom);
-    final midY1 = (bandBottom - initBandH * 0.28).round().clamp(
-      midY0,
-      bandBottom,
+    final x0 = math.max(0, (edge + (left ? -2.05 : 0.05) * step).round());
+    final x1 = math.min(
+      gray.width,
+      (edge + (left ? -0.05 : 2.05) * step).round(),
     );
-    bool isHorizontalFrameRow(int y) {
-      var darkCount = 0;
-      var lumSum = 0;
-      for (var x = searchLeft; x <= bgEnd; x++) {
-        final v = gray.getPixel(x, y).r.toInt();
-        lumSum += v;
-        if (v < wallThreshold) darkCount++;
-      }
-      return darkCount > frameSpan * 0.68 || (lumSum / frameSpan) > lcdBgLum + 35;
-    }
+    final y0 = math.max(0, (cy - step * 0.75).round());
+    final y1 = math.min(gray.height, (cy + step * 0.75).round());
+    final w = x1 - x0;
+    final h = y1 - y0;
+    if (w < step * 0.55 || h < step * 0.65) return null;
 
-    while (bandTop < midY0 && isHorizontalFrameRow(bandTop)) {
-      bandTop++;
-    }
-    while (bandBottom > midY1 && isHorizontalFrameRow(bandBottom)) {
-      bandBottom--;
-    }
-    final bandH = bandBottom - bandTop + 1;
-    if (bandH < 12) return null;
-
-    // Cắt dừng trước viền nhựa tối hoặc vỏ sáng bên phải màn hình LCD theo toàn chiều cao dải đã cắt viền.
-    final minTravel = (rowStep * 0.4).round();
-    for (var x = searchLeft + minTravel; x <= searchRight; x++) {
-      var darkCount = 0;
-      var brightSum = 0;
-      for (var y = bandTop; y <= bandBottom; y++) {
-        final v = gray.getPixel(x, y).r.toInt();
-        brightSum += v;
-        if (v < wallThreshold) darkCount++;
-      }
-      final colMean = brightSum / bandH;
-      final isContinuousWall = darkCount > bandH * 0.86;
-      final isBrightCasing = colMean > lcdBgLum + 35;
-      if (isContinuousWall || isBrightCasing) {
-        searchRight = x - 1;
-        break;
+    final pixels = Uint8List(w * h);
+    final histogram = List.filled(256, 0);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final v = gray.getPixel(x0 + x, y0 + y).r.toInt();
+        pixels[y * w + x] = v;
+        histogram[v]++;
       }
     }
-    if (searchRight - searchLeft < 16) return null;
-
-    var minLum = 255;
-    for (var y = bandTop; y <= bandBottom; y++) {
-      for (var x = searchLeft; x <= searchRight; x++) {
-        final v = gray.getPixel(x, y).r.toInt();
-        if (v < minLum) minLum = v;
+    int percentile(double fraction) {
+      var count = 0;
+      for (var i = 0; i < 256; i++) {
+        count += histogram[i];
+        if (count >= pixels.length * fraction) return i;
       }
-    }
-    if (lcdBgLum - minLum < 35) return null;
-
-    final darkThresh = (minLum + (lcdBgLum - minLum) * 0.45).round();
-
-    bool isDark(int x, int y) => gray.getPixel(x, y).r.toInt() < darkThresh;
-
-    // Chiếu pixel tối xuống trục X để tách từng chữ số theo khoảng trống.
-    final colHasInk = List<bool>.filled(searchRight - searchLeft + 1, false);
-    for (var x = searchLeft; x <= searchRight; x++) {
-      var hits = 0;
-      for (var y = bandTop + 2; y <= bandBottom - 2; y++) {
-        if (isDark(x, y)) hits++;
-      }
-      if (hits >= 2) {
-        colHasInk[x - searchLeft] = true;
-      }
+      return 255;
     }
 
-    // Gom các cột nét gần nhau (nối khe hở nhỏ trong nội bộ 1 chữ số).
-    final mergeGap = math.max(2, (rowStep * 0.035).round());
-    final rawIntervals = <({int x0, int x1})>[];
-    var curStart = -1;
-    var gapRun = 0;
-    for (var i = 0; i < colHasInk.length; i++) {
-      if (colHasInk[i]) {
-        if (curStart == -1) curStart = i;
-        gapRun = 0;
-      } else if (curStart != -1) {
-        gapRun++;
-        if (gapRun > mergeGap) {
-          rawIntervals.add((
-            x0: searchLeft + curStart,
-            x1: searchLeft + i - gapRun,
-          ));
-          curStart = -1;
-          gapRun = 0;
+    final dark = percentile(0.05);
+    final bg = percentile(0.65);
+    if (bg - dark < 35) return null;
+    final threshold = (dark + (bg - dark) * 0.38).round();
+
+    // Bỏ vạch dọc/viền LCD chạy xuyên qua nhiều hàng.
+    final ink = Uint8List(w * h);
+    final rowHits = List.filled(h, 0);
+    for (var x = 0; x < w; x++) {
+      var count = 0;
+      for (var y = 0; y < h; y++) {
+        if (pixels[y * w + x] < threshold) count++;
+      }
+      if (count > h * 0.80) continue;
+      for (var y = 0; y < h; y++) {
+        if (pixels[y * w + x] < threshold) {
+          ink[y * w + x] = 1;
+          rowHits[y]++;
         }
       }
     }
-    if (curStart != -1) {
-      rawIntervals.add((
-        x0: searchLeft + curStart,
-        x1: searchRight - gapRun,
-      ));
-    }
 
+    // Nối các khe hẹp giữa các thanh trong cùng một hàng.
+    final bands = <(int, int)>[];
+    for (var y = 0; y < h; y++) {
+      if (rowHits[y] < step * 0.075 || rowHits[y] > w * 0.72) continue;
+      if (bands.isEmpty || y - bands.last.$2 > 1 + (step * 0.035).round()) {
+        bands.add((y, y));
+      } else {
+        bands.last = (bands.last.$1, y);
+      }
+    }
+    final candidates = bands.where((b) {
+      final height = b.$2 - b.$1 + 1;
+      return height >= step * 0.34 &&
+          height <= step * 1.04 &&
+          (y0 + (b.$1 + b.$2) / 2 - cy).abs() <= step * 0.38;
+    }).toList();
+    if (candidates.length != 1) return null;
+    final (top, bottom) = candidates.single;
+    final height = bottom - top + 1;
     final boxes = <({int x0, int y0, int x1, int y1})>[];
-    for (final span in rawIntervals) {
-      var minY = bandBottom;
-      var maxY = bandTop;
-      var count = 0;
-      for (var y = bandTop; y <= bandBottom; y++) {
-        for (var x = span.x0; x <= span.x1; x++) {
-          if (isDark(x, y)) {
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-            count++;
+    var start = -1;
+    for (var x = 0; x <= w; x++) {
+      var hits = 0;
+      if (x < w) {
+        for (var y = top; y <= bottom; y++) {
+          hits += ink[y * w + x];
+        }
+      }
+      if (hits >= height * 0.09) {
+        if (start < 0) start = x;
+      } else if (start >= 0) {
+        var minY = bottom;
+        var maxY = top;
+        for (var col = start; col < x; col++) {
+          for (var y = top; y <= bottom; y++) {
+            if (ink[y * w + col] != 0) {
+              minY = math.min(minY, y);
+              maxY = math.max(maxY, y);
+            }
           }
         }
+        // Một nét mảnh kéo qua khe trống phía trên/dưới là viền, không phải số 1.
+        final padding = math.max(2, (height * 0.10).round());
+        bool continuesPast(int end, int direction) {
+          for (var i = 1; i <= padding; i++) {
+            final y = end + direction * i;
+            if (y < 0 || y >= h) return false;
+            var hits = 0;
+            for (var col = start; col < x; col++) {
+              hits += ink[y * w + col];
+            }
+            if (hits == 0) return false;
+          }
+          return true;
+        }
+
+        final frame =
+            x - start < height * 0.22 &&
+            ((minY == top && continuesPast(top, -1)) ||
+                (maxY == bottom && continuesPast(bottom, 1)));
+        if (!frame &&
+            maxY - minY + 1 >= height * 0.70 &&
+            x - start >= height * 0.06) {
+          if (x - start > height * 0.85) return null;
+          boxes.add((
+            x0: x0 + start,
+            x1: x0 + x - 1,
+            y0: y0 + top,
+            y1: y0 + bottom,
+          ));
+        }
+        start = -1;
       }
-      if (count < 8) continue;
-      final bw = span.x1 - span.x0 + 1;
-      final bh = maxY - minY + 1;
-      if (bh < rowStep * 0.28 || bw > bh * 1.15) continue;
-      boxes.add((x0: span.x0, y0: minY, x1: span.x1, y1: maxY));
     }
-
-    if (boxes.isEmpty) return null;
-    final maxH = boxes.map((b) => b.y1 - b.y0 + 1).reduce(math.max);
-    final digitBoxes = boxes
-        .where((b) => (b.y1 - b.y0 + 1) >= maxH * 0.65)
-        .toList();
-    if (digitBoxes.isEmpty) return null;
-
-    final digitsBuf = StringBuffer();
-    for (final b in digitBoxes) {
-      final ch = _decodeSingleSevenSegmentBox(gray, b, darkThresh);
-      if (ch == null) return null;
-      digitsBuf.write(ch);
+    if (boxes.length < 2 || boxes.length > 3) return null;
+    final digits = StringBuffer();
+    for (final box in boxes) {
+      final digit = _decodeSingleSevenSegmentBox(gray, box, threshold);
+      if (digit == null) return null;
+      digits.write(digit);
     }
-    return int.tryParse(digitsBuf.toString());
+    return int.tryParse(digits.toString());
   }
 
   static const Map<int, String> _sevenSegBitmaskTable = {
@@ -1334,18 +1343,7 @@ class DeviceOcrService {
       }
     }
 
-    final exact = _sevenSegBitmaskTable[mask];
-    if (exact != null) return exact;
-
-    // Fallback: khớp theo khoảng cách Hamming = 1 nếu 1 thanh bị mờ nhẹ.
-    String? nearest;
-    for (final entry in _sevenSegBitmaskTable.entries) {
-      final xor = entry.key ^ mask;
-      if (xor != 0 && (xor & (xor - 1)) == 0) {
-        if (nearest != null && nearest != entry.value) return null;
-        nearest = entry.value;
-      }
-    }
-    return nearest;
+    // Không đoán thanh bị thiếu vì có thể làm đổi giá trị đo.
+    return _sevenSegBitmaskTable[mask];
   }
 }

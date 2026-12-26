@@ -26,6 +26,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
   HealthMetricType _type = HealthMetricType.bloodPressure;
   int _days = 7; // 1 = Ngày, 7 = Tuần, 30 = Tháng
   Threshold? _threshold;
+  late Stream<List<HealthRecord>> _records;
 
   static const _red = Color(0xFFDC2626);
   static const _blue = Color(0xFF2563EB);
@@ -34,14 +35,15 @@ class _ChartsScreenState extends State<ChartsScreen> {
   @override
   void initState() {
     super.initState();
-    _loadThreshold();
+    _loadMetric();
   }
 
-  Future<void> _loadThreshold() async {
-    final t = await context.read<AppDependencies>().thresholds.getThreshold(
-      _type,
-    );
-    if (mounted) setState(() => _threshold = t);
+  Future<void> _loadMetric() async {
+    final deps = context.read<AppDependencies>();
+    final type = _type;
+    _records = deps.records.watchRecords(type: type);
+    final t = await deps.thresholds.getThreshold(type);
+    if (mounted && type == _type) setState(() => _threshold = t);
   }
 
   DateTime get _from =>
@@ -70,7 +72,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
                   _type = t;
                   _threshold = null;
                 });
-                _loadThreshold();
+                _loadMetric();
               },
             ),
             Padding(
@@ -87,17 +89,18 @@ class _ChartsScreenState extends State<ChartsScreen> {
             ),
             Expanded(
               child: StreamBuilder<List<HealthRecord>>(
-                stream: deps.records.watchRecords(type: _type),
+                key: ValueKey(_type),
+                stream: _records,
                 builder: (context, snapshot) {
                   if (!snapshot.hasData) {
                     return const Center(child: CircularProgressIndicator());
                   }
                   final from = _from;
-                  final records =
-                      snapshot.data!
-                          .where((r) => !r.measuredAt.isBefore(from))
-                          .toList()
-                        ..sort((a, b) => a.measuredAt.compareTo(b.measuredAt));
+                  final records = snapshot.data!
+                      .takeWhile((r) => !r.measuredAt.isBefore(from))
+                      .toList()
+                      .reversed
+                      .toList();
                   if (records.isEmpty) {
                     return const EmptyState(icon: Icons.show_chart_rounded);
                   }
@@ -135,11 +138,26 @@ class _ChartsScreenState extends State<ChartsScreen> {
   ) {
     final isDark = AppTheme.isDark(context);
     final isBp = _type == HealthMetricType.bloodPressure;
+    // Chỉ đổi đơn vị ở phần vẽ. Cảnh báo vẫn so với ngưỡng gốc trong Hive.
+    double display(double value) => switch (_type) {
+      HealthMetricType.temperature => UnitsUtils.convertTemp(
+        value,
+        prefs.tempUnit,
+      ),
+      HealthMetricType.weight => UnitsUtils.convertWeight(
+        value,
+        prefs.weightUnit,
+      ),
+      _ => value,
+    };
+    double displayValue(HealthRecord r) => display(_main(r));
     final x0 = from.millisecondsSinceEpoch.toDouble();
     final xAxis = ChartAxisHelper.computeTimeXAxis(_days);
     double x(HealthRecord r) =>
-        ((r.measuredAt.millisecondsSinceEpoch - x0) / 3600000.0)
-            .clamp(0.0, xAxis.maxX);
+        ((r.measuredAt.millisecondsSinceEpoch - x0) / 3600000.0).clamp(
+          0.0,
+          xAxis.maxX,
+        );
 
     final primaryText = AppTheme.primaryTextColor(context);
     final secondaryText = AppTheme.secondaryTextColor(context);
@@ -176,7 +194,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
     final bars = <LineChartBarData>[
       line(
         records,
-        _main,
+        displayValue,
         (r) => _outOfRange(r),
         isBp ? _red.withValues(alpha: 0.9) : linePrimary,
       ),
@@ -196,7 +214,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
       final lowColor = isDark ? const Color(0xFFFBBF24) : _amber;
       lines.add(
         HorizontalLine(
-          y: t.max,
+          y: display(t.max),
           color: highColor.withValues(alpha: 0.75),
           strokeWidth: 1.4,
           dashArray: const [5, 4],
@@ -211,13 +229,13 @@ class _ChartsScreenState extends State<ChartsScreen> {
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
             labelResolver: (_) =>
-                'Cao ${ChartAxisHelper.formatNumber(t.max)}',
+                'Cao ${ChartAxisHelper.formatNumber(display(t.max))}',
           ),
         ),
       );
       lines.add(
         HorizontalLine(
-          y: t.min,
+          y: display(t.min),
           color: lowColor.withValues(alpha: 0.8),
           strokeWidth: 1.4,
           dashArray: const [5, 4],
@@ -232,16 +250,16 @@ class _ChartsScreenState extends State<ChartsScreen> {
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
             labelResolver: (_) =>
-                'Thấp ${ChartAxisHelper.formatNumber(t.min)}',
+                'Thấp ${ChartAxisHelper.formatNumber(display(t.min))}',
           ),
         ),
       );
     }
 
     final allY = <double>[
-      ...records.map(_main),
+      ...records.map(displayValue),
       if (isBp) ...records.map((r) => (r.diastolic ?? 0).toDouble()),
-      if (t != null && t.enabled) ...[t.min, t.max],
+      if (t != null && t.enabled) ...[display(t.min), display(t.max)],
     ];
     final yAxis = ChartAxisHelper.computeNiceYAxis(allY, targetTicks: 5);
 
@@ -412,7 +430,8 @@ class _ChartsScreenState extends State<ChartsScreen> {
                   ] else
                     _LegendItem(
                       color: linePrimary,
-                      label: _type.label,
+                      label:
+                          '${_type.label} (${UnitsUtils.metricUnitLabel(_type, prefs)})',
                       textColor: secondaryText,
                     ),
                   _LegendItem(

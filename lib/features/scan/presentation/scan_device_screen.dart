@@ -26,14 +26,18 @@ class _ScanDeviceScreenState extends State<ScanDeviceScreen> {
   XFile? _image;
   OcrResult? _result;
   bool _busy = false;
+  bool _saving = false;
   String? _message;
+  bool get _locked => _busy || _saving;
   final _systolic = TextEditingController();
   final _diastolic = TextEditingController();
   final _heartRate = TextEditingController();
   final _weight = TextEditingController();
 
   static bool get _supported =>
-      !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   @override
   void dispose() {
@@ -44,47 +48,67 @@ class _ScanDeviceScreenState extends State<ScanDeviceScreen> {
     super.dispose();
   }
 
+  void _setReading(XFile? image, OcrResult? reading) {
+    _image = image;
+    _result = reading;
+    _systolic.text = reading?.systolic?.toString() ?? '';
+    _diastolic.text = reading?.diastolic?.toString() ?? '';
+    _heartRate.text = reading?.heartRate?.toString() ?? '';
+    _weight.text = reading?.weight?.toString() ?? '';
+    _message = null;
+  }
+
   Future<void> _scan(bool fromCamera) async {
+    if (_locked) return;
     final ocr = context.read<AppDependencies>().ocr;
-    setState(() {
-      _busy = true;
-      _message = null;
-    });
+    FocusScope.of(context).unfocus();
+    setState(() => _busy = true);
+    XFile? image;
     try {
-      final image = await ocr.pickImage(fromCamera: fromCamera);
-      if (image == null) {
-        setState(() => _busy = false);
-        return;
-      }
+      image = await ocr.pickImage(fromCamera: fromCamera);
+      if (!mounted || image == null) return;
+      setState(() => _setReading(image, null));
       final result = await ocr.parseDevicePhoto(image, _type);
       if (!mounted) return;
-      setState(() {
-        _image = image;
-        _result = result;
-        _systolic.text = result.systolic?.toString() ?? '';
-        _diastolic.text = result.diastolic?.toString() ?? '';
-        _heartRate.text = result.heartRate?.toString() ?? '';
-        _weight.text = result.weight?.toString() ?? '';
-        _message = result.hasValue
-            ? null
-            : 'Không đọc được số trên ảnh. Hãy tự nhập số bên dưới hoặc chụp lại rõ hơn.';
-        _busy = false;
-      });
+      setState(() => _setReading(image, result));
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _busy = false;
+        _setReading(image, const OcrResult(confidence: 0, rawText: ''));
         _message = 'Không thể quét ảnh. Hãy thử lại hoặc nhập tay.';
       });
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
+  }
+
+  String get _instruction {
+    final reading = _result!;
+    if (!reading.hasValue) {
+      return 'Nhập số bên dưới hoặc chụp lại ảnh rõ hơn.';
+    }
+    if (_type == HealthMetricType.bloodPressure &&
+        (reading.systolic == null || reading.diastolic == null)) {
+      return 'Đã đọc được một phần. Hãy đối chiếu với ảnh và bổ sung số còn thiếu.';
+    }
+    return 'Hãy đối chiếu với ảnh và sửa số nếu cần trước khi lưu.';
   }
 
   String? get _error {
     if (_type == HealthMetricType.bloodPressure) {
-      return validateRecord(
+      final pressureError = validateRecord(
         _type,
         systolic: int.tryParse(_systolic.text.trim()),
         diastolic: int.tryParse(_diastolic.text.trim()),
+      );
+      if (pressureError != null || _heartRate.text.trim().isEmpty) {
+        return pressureError;
+      }
+      final pulse = int.tryParse(_heartRate.text.trim());
+      if (pulse == null) return 'Nhịp tim phải là số nguyên';
+      return validateRecord(
+        HealthMetricType.heartRate,
+        value: pulse.toDouble(),
       );
     }
     return validateRecord(
@@ -94,47 +118,38 @@ class _ScanDeviceScreenState extends State<ScanDeviceScreen> {
   }
 
   Future<void> _confirm() async {
+    if (_locked || _result == null || _error != null) return;
     final cubit = context.read<RecordCubit>();
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
-    // Nếu OCR không đọc được gì và người dùng tự gõ số thì ghi nhận là nhập tay (không gán nhãn OCR sai).
-    final source = (_result?.hasValue ?? false) ? 'ocr' : 'manual';
     final isBp = _type == HealthMetricType.bloodPressure;
-    final now = DateTime.now();
-
-    await cubit.addRecord(
+    final systolic = isBp ? int.tryParse(_systolic.text.trim()) : null;
+    final diastolic = isBp ? int.tryParse(_diastolic.text.trim()) : null;
+    final pulse = isBp ? int.tryParse(_heartRate.text.trim()) : null;
+    final weight = isBp
+        ? null
+        : double.tryParse(_weight.text.trim().replaceAll(',', '.'));
+    final reading = _result!;
+    final fromPhoto = isBp
+        ? reading.systolic == systolic && reading.diastolic == diastolic
+        : reading.weight == weight;
+    setState(() => _saving = true);
+    final result = await cubit.addRecord(
       type: _type,
-      systolic: isBp ? int.tryParse(_systolic.text.trim()) : null,
-      diastolic: isBp ? int.tryParse(_diastolic.text.trim()) : null,
-      value: isBp
-          ? null
-          : double.tryParse(_weight.text.trim().replaceAll(',', '.')),
-      measuredAt: now,
-      source: source,
+      systolic: systolic,
+      diastolic: diastolic,
+      pulse: pulse,
+      pulseSource: reading.heartRate == pulse ? 'ocr' : 'manual',
+      value: weight,
+      measuredAt: DateTime.now(),
+      source: fromPhoto ? 'ocr' : 'manual',
     );
     if (!mounted) return;
-    var state = cubit.state;
-    if (state is RecordError) {
-      messenger.showSnackBar(SnackBar(content: Text(state.message)));
-      return;
+    setState(() => _saving = false);
+    messenger.showSnackBar(SnackBar(content: Text(result.message)));
+    if (result.saved && ModalRoute.of(context)?.isCurrent == true) {
+      navigator.pop();
     }
-    // Nhịp tim đọc kèm từ máy huyết áp: lưu thành bản ghi riêng nếu hợp lệ.
-    final pulse = int.tryParse(_heartRate.text.trim());
-    if (isBp &&
-        pulse != null &&
-        validateRecord(HealthMetricType.heartRate, value: pulse.toDouble()) ==
-            null) {
-      await cubit.addRecord(
-        type: HealthMetricType.heartRate,
-        value: pulse.toDouble(),
-        measuredAt: now,
-        source: source,
-      );
-      if (!mounted) return;
-      state = cubit.state;
-    }
-    messenger.showSnackBar(const SnackBar(content: Text('Đã lưu chỉ số')));
-    navigator.pop();
   }
 
   Widget _numberField(
@@ -144,6 +159,7 @@ class _ScanDeviceScreenState extends State<ScanDeviceScreen> {
   }) {
     return TextField(
       controller: c,
+      enabled: !_locked,
       keyboardType: TextInputType.numberWithOptions(decimal: decimal),
       style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
       decoration: InputDecoration(labelText: label),
@@ -228,25 +244,28 @@ class _ScanDeviceScreenState extends State<ScanDeviceScreen> {
                             style: const TextStyle(fontSize: 17),
                           ),
                           selected: _type == t,
-                          onSelected: (_) => setState(() {
-                            _type = t;
-                            _image = null;
-                            _result = null;
-                            _message = null;
-                          }),
+                          onSelected: _locked
+                              ? null
+                              : (_) {
+                                  if (t == _type) return;
+                                  setState(() {
+                                    _type = t;
+                                    _setReading(null, null);
+                                  });
+                                },
                         ),
                       )
                       .toList(),
             ),
             const SizedBox(height: 16),
             ElevatedButton.icon(
-              onPressed: (_busy || !_supported) ? null : () => _scan(true),
+              onPressed: (_locked || !_supported) ? null : () => _scan(true),
               icon: const Icon(Icons.camera_alt_rounded),
               label: const Text('Chụp ảnh'),
             ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
-              onPressed: (_busy || !_supported) ? null : () => _scan(false),
+              onPressed: (_locked || !_supported) ? null : () => _scan(false),
               icon: const Icon(Icons.photo_library_rounded),
               label: const Text('Chọn từ thư viện'),
             ),
@@ -276,7 +295,9 @@ class _ScanDeviceScreenState extends State<ScanDeviceScreen> {
                   File(_image!.path),
                   height: 220,
                   cacheWidth: 900,
-                  fit: BoxFit.cover,
+                  fit: BoxFit.contain,
+                  errorBuilder: (context, error, stack) =>
+                      const Text('Không thể hiển thị ảnh.'),
                 ),
               ),
             ],
@@ -291,14 +312,9 @@ class _ScanDeviceScreenState extends State<ScanDeviceScreen> {
                   ),
                 ),
               ),
-            if (_result != null) ...[
+            if (_result != null && !_busy) ...[
               const SizedBox(height: 16),
-              Text(
-                _result!.hasValue
-                    ? 'Số đọc được (độ tin cậy ${(_result!.confidence * 100).round()}%). Hãy kiểm tra, sửa nếu sai rồi bấm xác nhận:'
-                    : 'Nhập số thủ công bên dưới rồi bấm xác nhận:',
-                style: const TextStyle(fontSize: 17),
-              ),
+              Text(_instruction, style: const TextStyle(fontSize: 17)),
               const SizedBox(height: 12),
               if (isBp) ...[
                 _numberField(_systolic, 'Tâm thu (mmHg)'),
@@ -322,8 +338,8 @@ class _ScanDeviceScreenState extends State<ScanDeviceScreen> {
                 ),
               const SizedBox(height: 20),
               ElevatedButton(
-                onPressed: error == null ? _confirm : null,
-                child: const Text('Xác nhận & Lưu'),
+                onPressed: error == null && !_locked ? _confirm : null,
+                child: Text(_saving ? 'Đang lưu…' : 'Xác nhận & Lưu'),
               ),
             ],
           ],

@@ -144,11 +144,9 @@ class FoodSuggestionService {
 
     int? systolic;
     int? diastolic;
-    final bpList = await _records.getRecords(
-      type: HealthMetricType.bloodPressure,
-    );
-    if (bpList.isNotEmpty) {
-      final latestBp = bpList.first;
+    final latest = _records.latestByType();
+    final latestBp = latest[HealthMetricType.bloodPressure];
+    if (latestBp != null) {
       if (!latestBp.measuredAt.isBefore(cutoff)) {
         systolic = latestBp.systolic;
         diastolic = latestBp.diastolic;
@@ -158,11 +156,8 @@ class FoodSuggestionService {
     }
 
     double? glucose;
-    final gluList = await _records.getRecords(
-      type: HealthMetricType.bloodGlucose,
-    );
-    if (gluList.isNotEmpty) {
-      final latestGlu = gluList.first;
+    final latestGlu = latest[HealthMetricType.bloodGlucose];
+    if (latestGlu != null) {
       if (!latestGlu.measuredAt.isBefore(cutoff)) {
         glucose = latestGlu.value;
       } else {
@@ -171,9 +166,8 @@ class FoodSuggestionService {
     }
 
     double? bmi;
-    final weightList = await _records.getRecords(type: HealthMetricType.weight);
-    if (weightList.isNotEmpty) {
-      final latestWeight = weightList.first;
+    final latestWeight = latest[HealthMetricType.weight];
+    if (latestWeight != null) {
       if (!latestWeight.measuredAt.isBefore(cutoff)) {
         bmi = UnitsUtils.computeBmi(
           weightKg: latestWeight.value,
